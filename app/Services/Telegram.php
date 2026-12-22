@@ -39,6 +39,7 @@ class Telegram
             'error_spike' => 'Error spike (5xx responses above the site limit)',
             'slow_site' => 'Slow responses (p95 above the site limit)',
             'threat_detected' => 'Attack detected (SQL injection, XSS, scanners)',
+            'ip_blocked' => 'Suspicious IPs blocked automatically, with the list',
             'heartbeat_missed' => 'Cron job missed its heartbeat, and when it reports again',
         ],
         'Backups' => [
@@ -67,12 +68,13 @@ class Telegram
         'error_spike' => 'Error spike',
         'slow_site' => 'Slow responses',
         'threat_detected' => 'Attack detected',
+        'ip_blocked' => 'Suspicious IPs blocked',
         'heartbeat_missed' => 'Heartbeat missed',
         'backup_failed' => 'A backup or restore failed',
         'backup_succeeded' => 'A backup finished',
     ];
 
-    public const DEFAULT_EVENTS = ['deploy_started', 'deploy_succeeded', 'deploy_failed', 'site_down', 'site_up', 'process_crashed', 'process_recovered', 'disk_high', 'server_patches', 'issue_new', 'error_spike', 'slow_site', 'heartbeat_missed', 'backup_failed', 'backup_succeeded'];
+    public const DEFAULT_EVENTS = ['deploy_started', 'deploy_succeeded', 'deploy_failed', 'site_down', 'site_up', 'process_crashed', 'process_recovered', 'disk_high', 'server_patches', 'issue_new', 'error_spike', 'slow_site', 'ip_blocked', 'heartbeat_missed', 'backup_failed', 'backup_succeeded'];
 
     public function configured(): bool
     {

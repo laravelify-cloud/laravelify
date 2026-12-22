@@ -4,9 +4,12 @@ namespace App\Livewire\Settings;
 
 use App\Livewire\PanelComponent;
 use App\Models\Setting;
+use App\Services\AbuseIpdb;
 use App\Services\DisplayTime;
 use App\Support\ServerAddress;
 use Illuminate\Validation\Rule;
+use RuntimeException;
+use Throwable;
 
 /**
  * Panel-wide settings: the timezone and format of every date and time (left on Automatic, each
@@ -27,6 +30,9 @@ class General extends PanelComponent
     /** The address port links use (http://address:port), "" to find it automatically. */
     public string $server_address = '';
 
+    /** A new AbuseIPDB API key; the saved one is never loaded into the page. */
+    public string $abuseipdb_key = '';
+
     public function mount(DisplayTime $time): void
     {
         $settings = $time->settings();
@@ -35,6 +41,41 @@ class General extends PanelComponent
         $this->time_format = $settings['time'];
         $this->relative = $settings['relative'];
         $this->server_address = (string) Setting::getValue(ServerAddress::SETTING);
+    }
+
+    /**
+     * The saved key, for the eye button (after the authenticator code).
+     */
+    protected function revealableSecret(string $key): ?string
+    {
+        return $key === AbuseIpdb::SETTING ? Setting::getValue(AbuseIpdb::SETTING) : null;
+    }
+
+    public function saveAbuseIpdb(AbuseIpdb $abuse): void
+    {
+        $this->abuseipdb_key = trim($this->abuseipdb_key);
+        $this->validate(['abuseipdb_key' => ['required', 'string', 'max:200', 'regex:/^[A-Za-z0-9]+$/']], ['abuseipdb_key.regex' => 'An AbuseIPDB key has only letters and numbers.'], ['abuseipdb_key' => 'API key']);
+
+        try {
+            $abuse->connect($this->abuseipdb_key);
+        } catch (Throwable $exception) {
+            $this->addError('abuseipdb_key', $exception instanceof RuntimeException ? $exception->getMessage() : 'AbuseIPDB could not be reached. Try again.');
+
+            return;
+        }
+
+        $this->abuseipdb_key = '';
+        $this->toast('AbuseIPDB is connected. Websites that block automatically now use it.');
+    }
+
+    public function removeAbuseIpdb(AbuseIpdb $abuse): void
+    {
+        if (! $this->confirmed('abuseipdb-key')) {
+            return;
+        }
+
+        $abuse->disconnect();
+        $this->toast('The AbuseIPDB key is removed.');
     }
 
     public function saveServerAddress(): void
@@ -83,6 +124,8 @@ class General extends PanelComponent
         $now = now();
 
         return view('livewire.settings.general', [
+            'abuseOn' => app(AbuseIpdb::class)->configured(),
+            'abuseProblem' => app(AbuseIpdb::class)->problem(),
             'timezones' => DisplayTime::timezones(),
             'detectedAddress' => ServerAddress::detected(),
             'localIps' => ServerAddress::localIps(),

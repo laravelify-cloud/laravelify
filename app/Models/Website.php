@@ -85,6 +85,7 @@ class Website extends Model
         'monitor_slow_ms',
         'monitor_error_threshold',
         'blocked_ips',
+        'auto_block_after',
     ];
 
     /**
@@ -123,6 +124,7 @@ class Website extends Model
             'monitor_retention_days' => 'integer',
             'monitor_slow_ms' => 'integer',
             'monitor_error_threshold' => 'integer',
+            'auto_block_after' => 'integer',
         ];
     }
 

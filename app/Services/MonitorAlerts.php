@@ -120,6 +120,8 @@ class MonitorAlerts
             ->where('website_id', $website->id)
             ->where('risk', '>=', 65)
             ->where('at', '>=', now()->subMinutes(self::WINDOW))
+            // Already blocked: nothing left to do about it.
+            ->whereNotIn('ip', SiteSecurity::parseIps((string) $website->blocked_ips))
             ->selectRaw('ip, count(*) as hits, max(risk) as risk')
             ->groupBy('ip')
             ->havingRaw('count(*) >= ?', [self::ATTACK_MIN_REQUESTS])

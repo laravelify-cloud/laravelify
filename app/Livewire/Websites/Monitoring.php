@@ -2,12 +2,18 @@
 
 namespace App\Livewire\Websites;
 
+use App\Livewire\Concerns\FixesWithAi;
 use App\Livewire\PanelComponent;
 use App\Models\Heartbeat;
+use App\Models\IpBlock;
+use App\Models\IpReputation;
 use App\Models\SiteIssue;
 use App\Models\SiteRequest;
 use App\Models\Website;
+use App\Services\AbuseIpdb;
+use App\Services\AutoBlocker;
 use App\Services\HostWriter;
+use App\Services\IssueFixer;
 use App\Services\SiteMetrics;
 use App\Services\SiteSecurity;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,6 +30,7 @@ use Throwable;
 #[Lazy]
 class Monitoring extends PanelComponent
 {
+    use FixesWithAi;
     use WithPagination;
 
     public const VIEWS = ['overview' => 'Overview', 'requests' => 'Requests', 'issues' => 'Issues', 'heartbeats' => 'Heartbeats', 'security' => 'Security'];
@@ -54,6 +61,9 @@ class Monitoring extends PanelComponent
 
     public string $error_threshold = '20';
 
+    /** Suspicious requests before an IP is blocked by itself, '' for off. */
+    public string $auto_block_after = '';
+
     public string $heartbeat_name = '';
 
     public string $heartbeat_interval = '5';
@@ -67,6 +77,7 @@ class Monitoring extends PanelComponent
         $this->retention_days = (string) ($website->monitor_retention_days ?? 7);
         $this->slow_ms = (string) ($website->monitor_slow_ms ?? 2000);
         $this->error_threshold = (string) ($website->monitor_error_threshold ?? 20);
+        $this->auto_block_after = (string) $website->auto_block_after;
     }
 
     public function placeholder(): string
@@ -107,6 +118,7 @@ class Monitoring extends PanelComponent
     public function setIssueStatus(string $status): void
     {
         $this->issueStatus = in_array($status, SiteIssue::STATUSES, true) ? $status : 'open';
+        $this->selected = [];
         $this->issueId = null;
     }
 
@@ -137,6 +149,59 @@ class Monitoring extends PanelComponent
         });
     }
 
+    /**
+     * Open the AI chat with one issue, or the selected ones, ready to send.
+     *
+     * @param  list<string|int>|null  $ids
+     */
+    public function fixWithAi(?array $ids = null): void
+    {
+        $ids = $this->issuesToFix($ids ?? $this->selected);
+
+        if ($ids !== null) {
+            $issues = $this->website->issues()->with('website')->whereKey($ids)->latest('last_seen_at')->get();
+            $this->openFixChat($issues->map(fn (SiteIssue $issue): array => app(IssueFixer::class)->fromLog($issue))->all(), [$this->website->name]);
+        }
+    }
+
+    public function updatedAutoBlockAfter(): void
+    {
+        $this->website->update(['auto_block_after' => $this->autoBlockChoice()]);
+        $this->toast($this->website->auto_block_after ? 'Automatic blocking is on. It checks every minute.' : 'Automatic blocking is off. Blocked IPs stay blocked.');
+    }
+
+    /** The same choice on every website. */
+    public function autoBlockEverywhere(): void
+    {
+        Website::query()->update(['auto_block_after' => $this->autoBlockChoice()]);
+        $this->toast('Automatic blocking is '.($this->autoBlockChoice() ? 'on' : 'off').' for every website.');
+    }
+
+    private function autoBlockChoice(): ?int
+    {
+        return in_array((int) $this->auto_block_after, AutoBlocker::CHOICES, true) ? (int) $this->auto_block_after : null;
+    }
+
+    /** Ask AbuseIPDB about one IP of the list. */
+    public function checkIp(string $ip, AbuseIpdb $abuse): void
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            $this->toast('Only public IPs can be checked.', 'warning');
+
+            return;
+        }
+
+        $reputation = $abuse->check($ip);
+
+        if ($reputation === null) {
+            $this->toast($abuse->problem() ?? 'AbuseIPDB did not answer for '.$ip.'.', 'error');
+
+            return;
+        }
+
+        $this->toast($ip.': '.$reputation->score.'% abuse score, '.number_format($reputation->reports).' reports in 90 days.', $reputation->isAbusive() ? 'warning' : 'success');
+    }
+
     public function blockIp(string $ip, HostWriter $hostWriter): void
     {
         $ip = trim($ip);
@@ -161,6 +226,7 @@ class Monitoring extends PanelComponent
     public function unblockIp(string $ip, HostWriter $hostWriter): void
     {
         $blocked = SiteSecurity::parseIps((string) $this->website->blocked_ips);
+        app(AutoBlocker::class)->release($this->website, [trim($ip)]);
         $this->applyBlockedIps(array_values(array_diff($blocked, [trim($ip)])), $hostWriter, trim($ip).' is unblocked.');
     }
 
@@ -268,7 +334,11 @@ class Monitoring extends PanelComponent
         if ($this->view === 'security') {
             $data += [
                 'threats' => $metrics->threats($this->website, $this->range),
-                'attackers' => $metrics->attackers($this->website, $this->range),
+                'attackers' => $attackers = $metrics->attackers($this->website, $this->range),
+                'abuseOn' => app(AbuseIpdb::class)->configured(),
+                'abuseProblem' => app(AbuseIpdb::class)->problem(),
+                'reputations' => IpReputation::query()->whereIn('ip', $attackers->pluck('ip'))->get()->keyBy('ip'),
+                'autoBlocks' => IpBlock::query()->where('website_id', $this->website->id)->whereNotNull('blocked_at')->get()->keyBy('ip'),
                 'threatRequests' => SiteRequest::query()
                     ->where('website_id', $this->website->id)
                     ->where('at', '>=', SiteMetrics::since($this->range))

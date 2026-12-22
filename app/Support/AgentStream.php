@@ -5,7 +5,7 @@ namespace App\Support;
 /**
  * The JSON lines Claude Code, Cursor Agent, and Copilot CLI print in print mode, as chat events
  * (the PHP twin of resources/code-server/laravelify-ai/lib/agents.js parse()):
- * ['session', id] | ['text', text, isDelta] | ['block', text] | ['tool', name, input] | ['result', text, isError].
+ * ['session', id] | ['model', name] | ['text', text, isDelta] | ['block', text] | ['tool', name, input] | ['result', text, isError].
  */
 class AgentStream
 {
@@ -28,6 +28,11 @@ class AgentStream
         }
 
         $type = (string) ($event['type'] ?? '');
+
+        // Claude and Cursor start with the model that answers.
+        if ($type === 'system' && is_string($event['model'] ?? null) && $event['model'] !== '') {
+            $out[] = ['model', $event['model']];
+        }
 
         // Claude: partial text arrives as stream events, whole blocks as "assistant" messages.
         if ($type === 'stream_event') {

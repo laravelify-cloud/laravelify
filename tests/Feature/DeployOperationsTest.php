@@ -352,6 +352,54 @@ class DeployOperationsTest extends TestCase
         }
     }
 
+    public function test_a_deploy_names_variables_edited_on_the_server_outside_the_panel_without_their_values(): void
+    {
+        $site = $this->root.DIRECTORY_SEPARATOR.'edited';
+        mkdir($site.'/.git', 0777, true);
+        $key = 'base64:'.base64_encode(str_repeat('k', 32));
+        $website = Website::factory()->create([
+            'type' => 'laravel',
+            'deploy_path' => $site,
+            'provision_database' => false,
+            'env_content' => "APP_KEY={$key}\nBOT_TOKEN=panel-token\nAPP_NAME=new-in-panel\n",
+        ]);
+        file_put_contents($site.'/.env', "APP_KEY={$key}\nBOT_TOKEN=server-token\nAPP_NAME=old\n");
+        $rendered = storage_path('app/rendered/sites/'.$website->slug);
+        File::ensureDirectoryExists($rendered);
+        File::put($rendered.'/.env', "APP_KEY={$key}\nBOT_TOKEN=panel-token\nAPP_NAME=old\n");
+
+        $this->app->instance(CommandRunner::class, new class extends CommandRunner
+        {
+            public function supportsHostCommands(): bool
+            {
+                return true;
+            }
+
+            public function run(array $command, ?string $cwd = null, array $env = [], ?callable $onOutput = null): CommandResult
+            {
+                return new CommandResult(true, false, $command, '', 0);
+            }
+        });
+
+        try {
+            $first = $website->deployments()->create(['status' => 'queued', 'trigger' => 'manual', 'log' => '']);
+            app(Deployer::class)->run($first);
+            $log = (string) $first->fresh()->log;
+
+            $this->assertSame('success', $first->fresh()->status, $log);
+            $this->assertStringContainsString('edited on the server outside the panel (BOT_TOKEN)', $log);
+            $this->assertStringNotContainsString('server-token', $log);
+            $this->assertStringContainsString('BOT_TOKEN=panel-token', (string) file_get_contents($site.'/.env'));
+
+            $second = $website->deployments()->create(['status' => 'queued', 'trigger' => 'manual', 'log' => '']);
+            app(Deployer::class)->run($second);
+            $this->assertStringNotContainsString('outside the panel', (string) $second->fresh()->log);
+        } finally {
+            File::deleteDirectory($site);
+            File::deleteDirectory($rendered);
+        }
+    }
+
     public function test_nextjs_deploys_use_the_lockfiles_package_manager_and_complete_the_standalone_bundle(): void
     {
         $site = $this->root.DIRECTORY_SEPARATOR.'next';

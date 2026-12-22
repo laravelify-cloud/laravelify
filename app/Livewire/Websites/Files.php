@@ -11,6 +11,7 @@ use App\Services\DisplayTime;
 use App\Services\FileOperations;
 use App\Services\FileTrash;
 use App\Services\PanelTaskRunner;
+use App\Services\SiteEnvironmentFile;
 use App\Services\SiteFiles;
 use App\Services\SitePaths;
 use App\Services\UploadLimits;
@@ -327,13 +328,14 @@ class Files extends PanelComponent
             }
 
             app(SiteFiles::class)->put($full, (string) $this->openContent);
+            $remembered = app(SiteEnvironmentFile::class)->remember($full);
 
             clearstatcache(true, $full);
             $this->openSize = $this->sizeLabel((int) @filesize($full));
             $this->openModified = app(DisplayTime::class)->datetime((int) @filemtime($full));
             $this->refreshList();
             $this->dispatch('file-saved');
-            $this->toast($this->openName.' saved.'.($this->clearConfigCache($full) ? ' Cleared the cached Laravel config so the new values apply.' : ''));
+            $this->toast($this->openName.' saved.'.($remembered ? ' The next deploy keeps these values.' : '').($this->clearConfigCache($full) ? ' Cleared the cached Laravel config so the new values apply.' : ''));
         } catch (Throwable $e) {
             $this->toast($e->getMessage(), 'error');
         }
@@ -1145,6 +1147,7 @@ class Files extends PanelComponent
 
         // A link with that name is replaced by the file, never written through.
         app(SiteFiles::class)->putFile($target, $source, is_file($target) && ! is_link($target) ? null : 0644);
+        app(SiteEnvironmentFile::class)->remember($target);
     }
 
     private function safeName(string $name): string

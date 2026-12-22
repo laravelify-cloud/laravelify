@@ -3508,7 +3508,7 @@ label.conn-option:hover { background: var(--color-fill); }
 @layer components {
     /* A card's title and helper take the room; its actions stay on the right instead of dropping under a long helper. */
     .layer-card-head > div:first-child { flex: 1 1 12rem; }
-    .layer-card-head > .layer-card-actions { flex-shrink: 0; }
+    .layer-card-head > .layer-card-actions { flex-shrink: 0; max-width: 100%; }
 
     /* Empty tables and lists: an inbox mark above a calm, centred line. */
     .table-empty {

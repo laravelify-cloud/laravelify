@@ -94,12 +94,14 @@
             </div>
         @elseif ($section === 'issues')
             <div class="gt-list" wire:loading.class="opacity-60" wire:target="project,period,query,status,goTo">
-                <div class="gt-head gt-issue-row">
+                <x-ai-fix-bar :ids="array_column($rows, 'id')" />
+                <div class="gt-head gt-issue-row gt-selectable">
                     <span>Issue</span><span class="text-right">Events</span><span class="text-right">Users</span><span>Last seen</span>
                 </div>
                 @foreach ($rows as $issue)
                     <div wire:key="issue-{{ $issue['id'] }}" class="gt-item {{ $open === $issue['id'] ? 'is-open' : '' }}">
-                        <button type="button" class="gt-issue-row" wire:click="toggleIssue('{{ $issue['id'] }}')" aria-expanded="{{ $open === $issue['id'] ? 'true' : 'false' }}">
+                        <input class="ai-fix-check" type="checkbox" value="{{ $issue['id'] }}" wire:model="selected" aria-label="Select {{ $issue['title'] }}">
+                        <button type="button" class="gt-issue-row gt-selectable" wire:click="toggleIssue('{{ $issue['id'] }}')" aria-expanded="{{ $open === $issue['id'] ? 'true' : 'false' }}">
                             <span class="min-w-0">
                                 <span class="flex items-center gap-2">
                                     <span class="gt-level" style="--level: {{ $levelColor($issue['level']) }}">{{ $issue['level'] }}</span>
@@ -158,8 +160,9 @@
                                 @endif
 
                                 <div class="flex flex-wrap gap-2">
+                                    <button class="btn btn-primary" type="button" wire:click="fixWithAi(['{{ $issue['id'] }}'])" wire:loading.attr="disabled"><x-menu-icon name="bolt" /> Fix with AI</button>
                                     @if ($issue['status'] !== 'resolved')
-                                        <button class="btn btn-primary" type="button" wire:click="setStatus('{{ $issue['id'] }}', 'resolved')">Resolve</button>
+                                        <button class="btn" type="button" wire:click="setStatus('{{ $issue['id'] }}', 'resolved')">Resolve</button>
                                     @endif
                                     @if ($issue['status'] !== 'ignored')
                                         <button class="btn" type="button" wire:click="setStatus('{{ $issue['id'] }}', 'ignored')">Ignore</button>

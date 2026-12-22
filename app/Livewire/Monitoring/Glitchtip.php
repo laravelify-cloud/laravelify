@@ -2,8 +2,10 @@
 
 namespace App\Livewire\Monitoring;
 
+use App\Livewire\Concerns\FixesWithAi;
 use App\Livewire\PanelComponent;
 use App\Services\GlitchtipInsights;
+use App\Services\IssueFixer;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Url;
@@ -16,6 +18,8 @@ use Throwable;
 #[Lazy]
 class Glitchtip extends PanelComponent
 {
+    use FixesWithAi;
+
     /** The page being shown (GlitchTip's cursor) and where it starts, for "26–50 of 120". */
     public ?string $cursor = null;
 
@@ -77,6 +81,51 @@ class Glitchtip extends PanelComponent
         }
     }
 
+    /**
+     * Open the AI chat with one issue, or the selected ones, ready to send: each with its latest
+     * stack trace.
+     *
+     * @param  list<string>|null  $ids
+     */
+    public function fixWithAi(?array $ids = null): void
+    {
+        $ids = $this->issuesToFix($ids ?? $this->selected);
+
+        if ($ids === null) {
+            return;
+        }
+
+        $insights = app(GlitchtipInsights::class);
+
+        try {
+            $issues = collect($insights->issues($this->filters(), $this->cursor)['rows'])->whereIn('id', $ids)->values();
+        } catch (Throwable $exception) {
+            $this->toast('Could not read the issues from GlitchTip: '.$exception->getMessage(), 'error');
+
+            return;
+        }
+
+        $attachments = $issues->map(function (array $issue) use ($insights): array {
+            try {
+                $event = $insights->latestEvent($issue['id']);
+            } catch (Throwable) {
+                $event = null;
+            }
+
+            return app(IssueFixer::class)->fromGlitchtip($issue['website'], $issue, $event);
+        })->all();
+
+        $this->openFixChat($attachments, $issues->pluck('website')->all());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function filters(): array
+    {
+        return ['project' => $this->lockedProject ?? $this->project, 'period' => $this->period, 'query' => trim($this->query), 'status' => $this->status, 'level' => $this->level, 'sort' => $this->sort];
+    }
+
     public function setStatus(string $id, string $status, GlitchtipInsights $insights): void
     {
         try {
@@ -89,6 +138,7 @@ class Glitchtip extends PanelComponent
 
         $this->open = null;
         $this->event = null;
+        $this->selected = array_values(array_diff($this->selected, [$id]));
         $this->toast(['resolved' => 'Marked as resolved.', 'ignored' => 'Ignored: it stays quiet unless it changes.', 'unresolved' => 'Opened again.'][$status]);
     }
 
@@ -103,6 +153,7 @@ class Glitchtip extends PanelComponent
     {
         $this->cursor = $cursor;
         $this->offset = max(0, $this->offset + $direction * GlitchtipInsights::PAGE_SIZE);
+        $this->selected = [];
         $this->open = null;
         $this->event = null;
     }
@@ -112,6 +163,7 @@ class Glitchtip extends PanelComponent
         $this->cursor = null;
         $this->offset = 0;
         $this->total = null;
+        $this->selected = [];
         $this->open = null;
         $this->event = null;
     }
@@ -156,7 +208,7 @@ class Glitchtip extends PanelComponent
         $available = $insights->available();
 
         if ($available) {
-            $filters = ['project' => $this->project, 'period' => $this->period, 'query' => trim($this->query), 'status' => $this->status, 'level' => $this->level, 'sort' => $this->sort];
+            $filters = $this->filters();
 
             try {
                 $page = match ($this->section) {

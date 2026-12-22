@@ -4,6 +4,14 @@ All notable changes are listed here. Releases follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [0.3.0-beta.108] - 2026-12-22
+
+- **Suspicious IPs can be blocked automatically.** Monitoring → Security: choose after how many suspicious requests (3, 5, 10, or 25 in 7 days) an IP is blocked, for one website or all of them. A Telegram message lists the blocked IPs. This server, Cloudflare, people signed in to the panel, and IPs you unblock are never blocked.
+- **AbuseIPDB.** With an API key in Settings → General, suspicious IPs are looked up on AbuseIPDB: their score shows in Monitoring → Security, and IPs scoring 75% or more are blocked at their first suspicious request.
+- **Fix with AI.** Select one or several issues in Monitoring → Issues, pick the model and the effort, and the AI chat opens with them attached and the request written, ready to send. Answers in the chat now show the model and effort they used.
+- **Fixed: a `.env` edited or uploaded in the file manager went back to its old values on the next deploy.** The file manager now saves it in the panel too.
+- **A deploy says when `.env` was edited outside the panel** (a terminal, VS Code): the log names the variables, never their values, before the panel's values are put back.
+
 ## [0.3.0-beta.107] - 2026-11-13
 
 - **Fixed: MinIO's console on a domain sent you back to its sign-in page every time.** nginx passed the browser's basic-auth header on, and the console read it as its own login. It is dropped after the password check now; updating fixes domains you already set.

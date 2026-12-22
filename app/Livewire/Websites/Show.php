@@ -9,6 +9,7 @@ use App\Models\Deployment;
 use App\Models\GithubApp;
 use App\Models\PanelTask;
 use App\Models\Website;
+use App\Services\AutoBlocker;
 use App\Services\ConfigRenderer;
 use App\Services\DatabaseProvisioner;
 use App\Services\DatabaseServers;
@@ -491,6 +492,8 @@ class Show extends PanelComponent
             return;
         }
 
+        $unblocked = array_values(array_diff($security->blockedIps($this->website), SiteSecurity::parseIps($this->blocked_ips)));
+
         $this->website->fill([
             'hide_from_search' => $this->hide_from_search,
             'block_crawlers' => $this->block_crawlers,
@@ -513,6 +516,7 @@ class Show extends PanelComponent
         }
 
         $this->website->save();
+        app(AutoBlocker::class)->release($this->website, $unblocked);
         $this->basic_auth_password = '';
         $this->nginx_config = (string) $this->website->nginx_config;
 

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\IpReputation;
 use App\Models\RequestMinute;
 use App\Models\ServerSample;
 use App\Models\SiteRequest;
@@ -41,6 +42,8 @@ class PruneMonitoring extends Command
 
         $samples = ServerSample::query()->where('at', '<', now()->subDays(self::MIN_HISTORY_DAYS))->delete();
         $this->line('server: removed '.$samples.' samples');
+
+        IpReputation::query()->where('checked_at', '<', now()->subDays(self::MIN_HISTORY_DAYS))->delete();
 
         return self::SUCCESS;
     }

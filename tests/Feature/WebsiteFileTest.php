@@ -127,6 +127,24 @@ class WebsiteFileTest extends TestCase
 
         $this->assertFileDoesNotExist($cached);
         $this->assertSame('DB_DATABASE=chat_app', file_get_contents($this->root.DIRECTORY_SEPARATOR.'.env'));
+        $this->assertSame('DB_DATABASE=chat_app', $website->fresh()->env_content, 'The next deploy writes the edited values.');
+    }
+
+    public function test_an_uploaded_env_is_saved_in_the_panel_but_other_env_files_are_not(): void
+    {
+        mkdir($this->root.DIRECTORY_SEPARATOR.'docs');
+        $website = $this->siteForSignedInUser();
+        $website->update(['env_content' => 'APP_NAME=old']);
+
+        Livewire::test(Files::class, ['website' => $website])
+            ->set('uploads', [UploadedFile::fake()->createWithContent('.env', 'APP_NAME=example')])
+            ->call('storeUploads', 'docs');
+        $this->assertSame('APP_NAME=old', $website->fresh()->env_content);
+
+        Livewire::test(Files::class, ['website' => $website])
+            ->set('uploads', [UploadedFile::fake()->createWithContent('.env', 'APP_NAME=new')])
+            ->call('storeUploads', '');
+        $this->assertSame('APP_NAME=new', $website->fresh()->env_content);
     }
 
     public function test_binary_files_are_not_loaded_into_the_editor(): void
@@ -323,7 +341,9 @@ class WebsiteFileTest extends TestCase
         config(['laravelify.files_root' => $this->root]);
         mkdir($this->root.DIRECTORY_SEPARATOR.'site-a');
         file_put_contents($this->root.DIRECTORY_SEPARATOR.'site-a'.DIRECTORY_SEPARATOR.'.env', 'APP_NAME=A');
-        $this->siteForSignedInUser();
+        $other = $this->siteForSignedInUser();
+        $other->update(['env_content' => 'APP_NAME=other']);
+        $website = Website::factory()->create(['deploy_path' => $this->root.DIRECTORY_SEPARATOR.'site-a', 'env_content' => 'APP_NAME=A']);
 
         $this->get(route('files.index'))->assertOk()->assertSee('File manager');
 
@@ -338,6 +358,8 @@ class WebsiteFileTest extends TestCase
             ->assertReturned(false);
 
         $this->assertSame('APP_NAME=B', file_get_contents($this->root.DIRECTORY_SEPARATOR.'site-a'.DIRECTORY_SEPARATOR.'.env'));
+        $this->assertSame('APP_NAME=B', $website->fresh()->env_content);
+        $this->assertSame('APP_NAME=other', $other->fresh()->env_content);
     }
 
     public function test_global_downloads_stay_inside_the_root_and_never_zip_the_root(): void

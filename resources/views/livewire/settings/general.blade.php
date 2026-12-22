@@ -102,4 +102,20 @@
             </div>
         </x-layer-card>
     </form>
+
+    <form class="flex max-w-3xl flex-col gap-6" id="abuseipdb" wire:submit="saveAbuseIpdb">
+        <x-layer-card title="AbuseIPDB" helper="A shared blacklist of IPs reported for attacks. Websites that block IPs automatically (Monitoring → Security) block the ones listed there at their first suspicious request.">
+            <x-slot:actions>
+                @if ($abuseOn)
+                    <x-confirm-delete title="Remove the AbuseIPDB key?" name="abuseipdb-key" action="removeAbuseIpdb" button="Remove key" :actions="['IPs are no longer checked on AbuseIPDB. IPs already blocked stay blocked.']" />
+                @endif
+                <button class="btn btn-primary" type="submit" wire:loading.attr="disabled" wire:target="saveAbuseIpdb">Save</button>
+            </x-slot:actions>
+            <div class="flex flex-col gap-3">
+                <x-secret-input label="API key" model="abuseipdb_key" secret="abuseipdb_key" :saved="$abuseOn" />
+                @if ($abuseProblem) <span class="error text-[12px]">{{ $abuseProblem }}</span> @endif
+                <p class="text-[12px] text-muted">Free at <a class="underline" href="https://www.abuseipdb.com/account/api" target="_blank" rel="noopener noreferrer">abuseipdb.com</a> (1,000 checks a day). Only IPs that sent suspicious requests are looked up, and each answer is kept for a day. Nothing is reported to AbuseIPDB.</p>
+            </div>
+        </x-layer-card>
+    </form>
 </div>

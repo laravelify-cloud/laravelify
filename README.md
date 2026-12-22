@@ -86,7 +86,7 @@ Then it works through the install one step at a time, with a spinner, a check ma
 │  Node.js              22 24 (system: 24)
 │  Log                  /var/log/laravelify-install.log
 │
-◆  Downloaded Laravelify 0.3.0-beta.107 4s
+◆  Downloaded Laravelify 0.3.0-beta.108 4s
 ◆  Installing nginx, Redis, Supervisor, Git, and tools 38s
 ◆  Installing PHP 8.3 (FPM, CLI, MySQL, Redis, GD, intl, and more) 51s
 ◆  Installing PHP 8.4 (FPM, CLI, MySQL, Redis, GD, intl, and more) 47s
@@ -95,7 +95,7 @@ Then it works through the install one step at a time, with a spinner, a check ma
    …
 ◆  Turning on the firewall (SSH, 80, 443, 8000) 2s
 │
-└  Laravelify 0.3.0-beta.107 is installed (7m 40s)
+└  Laravelify 0.3.0-beta.108 is installed (7m 40s)
 ```
 
 It ends with your setup link, like `http://203.0.113.10:8000/setup?token=…`.
@@ -175,10 +175,11 @@ The panel lives in `/opt/laravelify`, websites in `/var/www/<slug>`, and the ins
 
 - **Requests and response times** (p50, p95), status codes, top routes, countries, and a live request feed for every site.
 - **Uptime checks**, **issues** (Laravel errors grouped by exception and line, with stack traces), **heartbeats** for cron jobs.
-- **Attack detection**: SQL injection, XSS, path traversal, scanners, and attack tools, with one-click IP blocking.
+- **Attack detection**: SQL injection, XSS, path traversal, scanners, and attack tools. Block an IP in one click, or let the panel **block suspicious IPs by itself** (also the ones blacklisted on AbuseIPDB) and list them on Telegram.
 - **Server monitoring**: live CPU, memory, load, disk, network, services, and the busiest processes.
 - **Telegram alerts** for deploys, downtime, crashed workers, error spikes, slow responses, attacks, a full disk, and pending security patches. With your own bot, or through the Laravelify Cloud bot with no setup.
 - **GlitchTip error tracking** on the server (open source, nothing leaves it): one click installs it with a live progress bar, every website gets its project and key, and **Install SDK in the code** adds Sentry to the app and deploys.
+- **Fix with AI**: select one or several issues, pick the model and effort, and the AI chat opens with them ready to fix.
 
 ### 🧰 Tools
 

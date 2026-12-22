@@ -87,6 +87,9 @@ class RunAiChatTurn implements ShouldQueue
                                     $chat->forceFill(['session_id' => $event[1]])->save();
                                 }
                                 break;
+                            case 'model':
+                                $answer->forceFill(['model' => mb_substr($event[1], 0, 100)])->save();
+                                break;
                             case 'text':
                                 // Pieces add up; a whole text (no pieces seen) replaces it.
                                 if ($event[2]) {

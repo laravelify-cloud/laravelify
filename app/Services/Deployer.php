@@ -22,6 +22,7 @@ class Deployer
         private SiteFiles $files,
         private SiteUser $site,
         private ExampleRepositories $examples,
+        private SiteEnvironmentFile $environmentFile,
     ) {}
 
     public function run(Deployment $deployment): void
@@ -82,6 +83,7 @@ class Deployer
                 $log->line($installed);
             }
 
+            $this->warnAboutOutsideEdits($website, $log);
             $this->checkout($website, $log, $deployment);
 
             // The database comes before the install, which runs the migrations against it.
@@ -264,6 +266,18 @@ class Deployer
         if (EnvFile::values($content, array_keys($values)) !== EnvFile::values($fixed, array_keys($values))) {
             $website->update(['env_content' => $fixed]);
             $log->line('Set the database login in .env to the database the panel made for this site.');
+        }
+    }
+
+    /**
+     * Only names go to the log: the values can be secrets.
+     */
+    private function warnAboutOutsideEdits(Website $website, DeploymentLogger $log): void
+    {
+        $keys = $this->environmentFile->editedOutside($website);
+
+        if ($keys !== []) {
+            $log->line('Warning: .env was edited on the server outside the panel ('.implode(', ', $keys).'). This deploy puts back the values saved in the panel. To change them for good, edit them in the Environment tab or the file manager.');
         }
     }
 

@@ -120,6 +120,7 @@
                                         <p class="ai-who">
                                             <span class="ai-mark"><x-agent-icon :agent="$item->agent" /></span>
                                             {{ $agents[$item->agent]['product'] ?? 'Assistant' }}
+                                            @if ($item->model)<span class="text-muted">· {{ $agents[$item->agent]['models'][$item->model] ?? $item->model }}@if ($item->effort) · {{ $agents[$item->agent]['efforts'][$item->effort] ?? $item->effort }} effort @endif</span>@endif
                                             @if ($item->status === 'stopped') <span class="text-muted">· stopped</span> @endif
                                         </p>
                                         @if ($item->tools)

@@ -306,9 +306,10 @@
             @if ($issue)
                 <x-layer-card :title="$issue->title()" :helper="$issue->exception ?? $issue->level">
                     <x-slot:actions>
+                        <button class="btn btn-primary" type="button" wire:click="fixWithAi([{{ $issue->id }}])" wire:loading.attr="disabled"><x-menu-icon name="bolt" /> Fix with AI</button>
                         <button class="btn" type="button" wire:click="closeIssue"><x-menu-icon name="chevron-right" class="rotate-180" /> Back</button>
                         @if ($issue->status !== 'resolved')
-                            <button class="btn btn-primary" type="button" wire:click="markIssue({{ $issue->id }}, 'resolved')"><x-menu-icon name="check" /> Resolve</button>
+                            <button class="btn" type="button" wire:click="markIssue({{ $issue->id }}, 'resolved')"><x-menu-icon name="check" /> Resolve</button>
                         @endif
                         @if ($issue->status === 'open')
                             <button class="btn" type="button" wire:click="markIssue({{ $issue->id }}, 'ignored')">Ignore</button>
@@ -347,8 +348,12 @@
                             @endforeach
                         </div>
                     </x-slot:actions>
+                    @if ($issues->isNotEmpty())
+                        <x-ai-fix-bar :ids="$issues->pluck('id')->all()" />
+                    @endif
                     @forelse ($issues as $row)
                         <div class="mon-issue" wire:key="issue-{{ $row->id }}">
+                            <input class="ai-fix-check" type="checkbox" value="{{ $row->id }}" wire:model="selected" aria-label="Select {{ $row->title() }}">
                             <x-menu-icon name="bug" class="mt-0.5 shrink-0 {{ $row->status === 'open' ? 'text-[var(--mon-5xx)]' : 'text-muted' }}" />
                             <button class="min-w-0 flex-1 text-left" type="button" wire:click="openIssue({{ $row->id }})">
                                 <span class="flex flex-wrap items-center gap-2">
@@ -469,12 +474,34 @@
             </div>
 
             <x-layer-card title="Suspicious IPs" helper="Riskiest first. Blocking adds the IP to this site's nginx rules (also behind a Cloudflare tunnel)." flush>
+                <x-slot:actions>
+                    <div class="flex flex-wrap items-center gap-2">
+                    <label class="flex items-center gap-2 text-[12.5px] text-muted">
+                        <span>Block automatically</span>
+                        <select class="select h-8 !w-auto" wire:model.live="auto_block_after">
+                            <option value="">Off</option>
+                            @foreach (\App\Services\AutoBlocker::CHOICES as $requests)
+                                <option value="{{ $requests }}">After {{ $requests }} requests</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <button class="btn" type="button" wire:click="autoBlockEverywhere" wire:confirm="Use this choice on every website?">Use on every website</button>
+                    </div>
+                </x-slot:actions>
+                <p class="border-b border-line px-4 py-2.5 text-[12.5px] text-muted">Automatic blocking counts an IP's suspicious requests of the last {{ \App\Services\AutoBlocker::DAYS }} days and tells you on Telegram which IPs it blocked. Never blocked: this server, Cloudflare, people signed in to this panel, and IPs you unblock. Probes for files this site really has do not count.
+                    @if ($abuseOn)
+                        IPs with an AbuseIPDB score of {{ \App\Services\AbuseIpdb::BLOCK_SCORE }}% or more are blocked at their first suspicious request.
+                        @if ($abuseProblem) <span class="text-[var(--mon-5xx)]">{{ $abuseProblem }}</span> @endif
+                    @else
+                        <a class="underline" href="{{ route('settings.general') }}#abuseipdb" wire:navigate>Add an AbuseIPDB key</a> to also block IPs blacklisted there.
+                    @endif
+                </p>
                 @if ($attackers->isEmpty())
                     <div class="mon-empty"><x-menu-icon name="shield" class="size-5 text-[var(--mon-up)]" />No suspicious IPs in this range.</div>
                 @else
                     <div class="overflow-x-auto">
                         <table class="table mon-table">
-                            <thead><tr><th>IP</th><th>Risk</th><th>Types</th><th class="text-right">Requests</th><th>Last seen</th><th></th></tr></thead>
+                            <thead><tr><th>IP</th><th>Risk</th><th>Types</th><th class="text-right">Requests</th>@if ($abuseOn)<th>AbuseIPDB</th>@endif<th>Last seen</th><th></th></tr></thead>
                             <tbody>
                                 @foreach ($attackers as $attacker)
                                     @php $level = ThreatDetector::level((int) $attacker->risk); $isBlocked = in_array($attacker->ip, $blockedIps, true); @endphp
@@ -483,6 +510,15 @@
                                         <td><span class="mon-risk is-{{ $level }}">{{ $level }}</span></td>
                                         <td class="max-w-[260px] truncate text-[12.5px] text-muted">{{ ThreatDetector::label($attacker->threats) }}</td>
                                         <td class="text-right tabular-nums">{{ number_format($attacker->hits) }}</td>
+                                        @if ($abuseOn)
+                                            <td>
+                                                @if ($reputation = $reputations->get($attacker->ip))
+                                                    <a class="mon-risk is-{{ $reputation->isAbusive() ? 'critical' : ($reputation->score >= 25 ? 'medium' : 'low') }}" href="https://www.abuseipdb.com/check/{{ $attacker->ip }}" target="_blank" rel="noopener noreferrer" title="{{ number_format($reputation->reports) }} reports in 90 days{{ $reputation->isp ? ' · '.$reputation->isp : '' }}">{{ $reputation->score }}%</a>
+                                                @else
+                                                    <button class="btn btn-sm" type="button" wire:click="checkIp(@js($attacker->ip))" wire:loading.attr="disabled">Check</button>
+                                                @endif
+                                            </td>
+                                        @endif
                                         <td class="text-[12.5px] text-muted"><span title="@datetime($attacker->last_at)">@ago($attacker->last_at, true)</span></td>
                                         <td class="text-right">
                                             @if ($isBlocked)
@@ -507,6 +543,9 @@
                         @foreach ($blockedIps as $ip)
                             <span class="tag-neutral inline-flex items-center gap-1.5 font-mono" wire:key="blocked-{{ $ip }}">
                                 {{ $ip }}
+                                @if ($auto = $autoBlocks->get($ip))
+                                    <span class="font-sans text-[11px] text-muted" title="{{ $auto->requests }} requests · {{ ThreatDetector::label($auto->threats) }} · @datetime($auto->blocked_at)">auto{{ $auto->country ? ' · '.$auto->country : '' }}</span>
+                                @endif
                                 <button type="button" class="text-muted hover:text-ink" title="Unblock" wire:click="unblockIp(@js($ip))"><x-menu-icon name="close" class="size-3.5" /></button>
                             </span>
                         @endforeach

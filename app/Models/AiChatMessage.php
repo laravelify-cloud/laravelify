@@ -25,6 +25,8 @@ class AiChatMessage extends Model
         'tools',
         'attachments',
         'agent',
+        'model',
+        'effort',
         'status',
     ];
 

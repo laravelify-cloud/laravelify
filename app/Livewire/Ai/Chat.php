@@ -12,6 +12,7 @@ use App\Models\Website;
 use App\Services\AiAssistant;
 use App\Services\GithubAppClient;
 use App\Services\GlitchtipInsights;
+use App\Services\IssueFixer;
 use App\Services\SiteLogs;
 use App\Services\TerminalSessions;
 use App\Support\AgentStream;
@@ -156,11 +157,7 @@ class Chat extends PanelComponent
             return;
         }
 
-        $this->attached[] = [
-            'kind' => 'issue',
-            'label' => ($website?->name ?? 'Issue').' · '.Str::limit($issue['title'] ?? $event['type'], 48),
-            'text' => self::issueText($website?->name, $issue, $event),
-        ];
+        $this->attached[] = app(IssueFixer::class)->fromGlitchtip($website?->name, $issue, $event);
         $this->picker = null;
     }
 
@@ -194,7 +191,7 @@ class Chat extends PanelComponent
                 $event = null;
             }
 
-            return self::issueText($website->name, $issue, $event);
+            return IssueFixer::glitchtipText($website->name, $issue, $event);
         })->implode("\n\n---\n\n");
 
         $this->attached[] = ['kind' => 'issue', 'label' => $website->name.' · '.count($issues).' open '.Str::plural('issue', count($issues)), 'text' => $text];
@@ -202,42 +199,6 @@ class Chat extends PanelComponent
             .'fix it in the repository with commit-files (one commit, clear message), then follow the deploy (get-deployment) and check the site (check-website). '
             .'Skip anything that needs a decision from me and ask. At the end, tell me what you changed and why.';
         $this->picker = null;
-    }
-
-    /**
-     * An issue as text for the agent.
-     *
-     * @param  array<string, mixed>|null  $issue
-     * @param  array<string, mixed>|null  $event
-     */
-    private static function issueText(?string $website, ?array $issue, ?array $event): string
-    {
-        $lines = ['GlitchTip issue'.($website ? ' of '.$website : '').($issue ? ' '.$issue['short_id'] : '')];
-
-        if ($issue) {
-            $lines[] = $issue['title'];
-            $lines[] = 'Where: '.$issue['culprit'].' · '.$issue['count'].' events, '.$issue['users'].' users · level '.$issue['level'];
-        }
-
-        if ($event) {
-            $lines[] = 'Message: '.$event['message'];
-
-            if ($event['request']) {
-                $lines[] = 'Request: '.$event['request']['method'].' '.$event['request']['url'];
-            }
-
-            foreach (array_slice($event['frames'], 0, 10) as $frame) {
-                $lines[] = '  at '.$frame['file'].($frame['line'] ? ':'.$frame['line'] : '').($frame['function'] ? ' in '.$frame['function'] : '').($frame['in_app'] ? ' (app code)' : '');
-
-                if ($frame['in_app']) {
-                    foreach ($frame['context'] as $code) {
-                        $lines[] = '      '.$code['number'].($code['number'] === $frame['line'] ? ' > ' : '   ').$code['code'];
-                    }
-                }
-            }
-        }
-
-        return implode("\n", $lines);
     }
 
     public function removeAttachment(int $index): void
@@ -286,6 +247,21 @@ class Chat extends PanelComponent
             $this->effort = (string) $chat->effort;
         } else {
             $this->chatId = null;
+            $this->openDraft();
+        }
+    }
+
+    /** "Fix with AI" on a page of issues: they are attached and the message is written, ready to send. */
+    private function openDraft(): void
+    {
+        $draft = app(IssueFixer::class)->takeDraft((int) Auth::id());
+
+        if ($draft) {
+            $this->attached = $draft['attachments'];
+            $this->message = $draft['message'];
+            $this->agent = $draft['agent'];
+            $this->model = $draft['model'];
+            $this->effort = $draft['effort'];
         }
     }
 
@@ -377,7 +353,7 @@ class Chat extends PanelComponent
             'agent' => $this->agent,
             'status' => AiChatMessage::DONE,
         ]);
-        $answer = $chat->messages()->create(['role' => 'assistant', 'text' => '', 'agent' => $this->agent, 'status' => AiChatMessage::RUNNING]);
+        $answer = $chat->messages()->create(['role' => 'assistant', 'text' => '', 'agent' => $this->agent, 'model' => $this->model, 'effort' => $effort, 'status' => AiChatMessage::RUNNING]);
 
         RunAiChatTurn::dispatch($answer->id, $text, $attachments);
 
