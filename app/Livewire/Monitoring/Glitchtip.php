@@ -4,6 +4,7 @@ namespace App\Livewire\Monitoring;
 
 use App\Livewire\Concerns\FixesWithAi;
 use App\Livewire\PanelComponent;
+use App\Services\Glitchtip as GlitchtipClient;
 use App\Services\GlitchtipInsights;
 use App\Services\IssueFixer;
 use Illuminate\Contracts\View\View;
@@ -70,6 +71,10 @@ class Glitchtip extends PanelComponent
             return;
         }
 
+        if (! $this->ownsIssue($id)) {
+            return;
+        }
+
         $this->open = $id;
         $this->eventError = null;
 
@@ -126,8 +131,34 @@ class Glitchtip extends PanelComponent
         return ['project' => $this->lockedProject ?? $this->project, 'period' => $this->period, 'query' => trim($this->query), 'status' => $this->status, 'level' => $this->level, 'sort' => $this->sort];
     }
 
+    /** An invited account reaches only the issues of the website it is on, not any id. */
+    private function ownsIssue(string $id): bool
+    {
+        if (auth()->user()->hasFullAccess()) {
+            return true;
+        }
+
+        try {
+            $project = app(GlitchtipClient::class)->issueProjects([(int) $id])[(int) $id] ?? null;
+        } catch (Throwable) {
+            $project = null;
+        }
+
+        if ($project !== null && $project === $this->lockedProject) {
+            return true;
+        }
+
+        $this->toast('That issue does not belong to this website.', 'error');
+
+        return false;
+    }
+
     public function setStatus(string $id, string $status, GlitchtipInsights $insights): void
     {
+        if (! $this->ownsIssue($id)) {
+            return;
+        }
+
         try {
             $insights->setStatus($id, $status);
         } catch (Throwable $exception) {
@@ -235,7 +266,7 @@ class Glitchtip extends PanelComponent
             'page' => $page,
             'counts' => $counts,
             'error' => $error,
-            'projects' => $available ? $insights->projects() : [],
+            'projects' => $available && auth()->user()->hasFullAccess() ? $insights->projects() : [],
             'periods' => array_keys(GlitchtipInsights::PERIODS),
             'levels' => GlitchtipInsights::LOG_LEVELS,
             'sorts' => GlitchtipInsights::TRANSACTION_SORTS,

@@ -42,16 +42,18 @@
                         <x-menu-icon name="chart" />
                         <span>Monitoring</span>
                     </a>
+                    @if (auth()->user()->canSeeServer())
                     <a class="menu-item {{ request()->routeIs('monitoring.server') ? 'menu-item-active' : '' }}" href="{{ route('monitoring.server') }}" wire:navigate>
                         <x-menu-icon name="cpu" />
                         <span>Server monitoring</span>
                     </a>
+                    @endif
                     <a class="menu-item {{ request()->routeIs('deployments.*') ? 'menu-item-active' : '' }}" href="{{ route('deployments.index') }}" wire:navigate>
                         <x-menu-icon name="deployments" />
                         <span>All deployments</span>
                     </a>
 
-                    <x-nav-section key="tools" label="Tools" :active="request()->routeIs('files.*', 'terminal.*', 'database.*')">
+                    <x-nav-section key="tools" label="Tools" :active="request()->routeIs('files.*', 'terminal.*', 'database.*', 'my-websites')">
                         <a class="menu-item {{ request()->routeIs('files.*') ? 'menu-item-active' : '' }}" href="{{ route('files.index') }}" wire:navigate>
                             <x-menu-icon name="files" />
                             <span>File manager</span>
@@ -66,6 +68,8 @@
                         </a>
                     </x-nav-section>
 
+                    {{-- The rest is about the whole server: only with full access. --}}
+                    @if (auth()->user()->hasFullAccess())
                     @php($sidebarLinks = \App\Support\SidebarLinks::custom())
                     @php($hasPhpMyAdmin = \App\Support\SidebarLinks::phpMyAdminAvailable())
                     @php($hasGlitchtip = app(\App\Services\Glitchtip::class)->installed())
@@ -163,6 +167,10 @@
                             <x-menu-icon name="lock" />
                             <span>Access</span>
                         </a>
+                        <a class="menu-item {{ request()->routeIs('security.users') ? 'menu-item-active' : '' }}" href="{{ route('security.users') }}" wire:navigate>
+                            <x-menu-icon name="groups" />
+                            <span>Users and invites</span>
+                        </a>
                         <a class="menu-item {{ request()->routeIs('security.private-keys') ? 'menu-item-active' : '' }}" href="{{ route('security.private-keys') }}" wire:navigate>
                             <x-menu-icon name="keys" />
                             <span>Private keys</span>
@@ -199,6 +207,8 @@
                             <span>GitHub token</span>
                         </a>
                     </x-nav-section>
+
+                    @endif
 
                     <x-nav-section key="help" label="Help">
                         <a class="menu-item" href="{{ config('laravelify.docs_url') }}" target="_blank" rel="noopener">
@@ -248,12 +258,17 @@
                             </div>
                         </div>
                         <div class="dropdown-sep"></div>
+                        <a class="dropdown-option" role="menuitem" href="{{ route('account.profile') }}" wire:navigate>
+                            <x-menu-icon name="settings" /> My account
+                        </a>
                         <a class="dropdown-option" role="menuitem" href="{{ route('account.security') }}" wire:navigate>
                             <x-menu-icon name="shield" /> Security
                         </a>
+                        @if (auth()->user()->hasFullAccess())
                         <a class="dropdown-option" role="menuitem" href="{{ route('settings.github') }}" wire:navigate>
                             <x-menu-icon name="keys" /> Personal access token
                         </a>
+                        @endif
                         <form method="POST" action="{{ route('logout') }}" data-command-logout>
                             @csrf
                             <button class="dropdown-option" role="menuitem" type="submit"><x-menu-icon name="logout" /> Log out</button>
@@ -292,7 +307,9 @@
                     </div>
                 </header>
                 <main class="page-main mx-auto flex w-full max-w-[96rem] flex-col gap-5 px-4 py-5 sm:px-6 lg:py-7">
-                    <livewire:panel-worker-alert />
+                    @if (auth()->user()->hasFullAccess())
+                        <livewire:panel-worker-alert />
+                    @endif
                     {{ $slot }}
                 </main>
             </div>

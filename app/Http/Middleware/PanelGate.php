@@ -31,7 +31,8 @@ class PanelGate
 
         if (! auth()->check()) {
             // The password form, and Open panel from Laravelify Cloud (its own checks, then the authenticator code).
-            if ($request->routeIs('login', 'cloud-login', 'cloud-login.confirm')) {
+            // An invitation link has its own token.
+            if ($request->routeIs('login', 'invite', 'cloud-login', 'cloud-login.confirm')) {
                 return $next($request);
             }
 

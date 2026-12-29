@@ -61,8 +61,16 @@ class Terminal extends PanelComponent
 
         $command = $this->command;
 
+        // A website without its own Linux user shares one with other websites, whose files it could read.
+        if (! auth()->user()?->hasFullAccess() && $this->website && config('laravelify.host_commands') && ! app(SiteUser::class)->for($this->website)->isOwn()) {
+            $this->toast('This website still shares its Linux user with others, so only the owner can use its terminal.', 'error');
+
+            return;
+        }
+
         try {
-            $handled = app(ProcessCommands::class)->handle($command);
+            // PM2 and Supervisor run every website's processes: only with full access.
+            $handled = auth()->user()?->hasFullAccess() ? app(ProcessCommands::class)->handle($command) : null;
 
             if ($handled === null && ! $this->website) {
                 // Fails early, with a message, when the folder is not one the terminal may use.

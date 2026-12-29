@@ -98,6 +98,11 @@ trait SwitchesWebsites
      */
     protected function switchTasks(): Collection
     {
+        // They name websites and groups of the whole panel.
+        if (! auth()->user()->hasFullAccess()) {
+            return collect();
+        }
+
         return PanelTask::query()->where('scope', self::switchScope())
             ->where('updated_at', '>', now()->subHours(6))->latest('id')->limit(4)->get();
     }

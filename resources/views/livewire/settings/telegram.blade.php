@@ -50,7 +50,7 @@
                 </div>
             </x-layer-card>
 
-            <x-layer-card title="Destination" helper="Where messages go. Add the bot to your group first.">
+            <x-layer-card title="Main chat" helper="Gets the messages of every website and the server. Add the bot to your group first.">
                 <x-slot:actions>
                     <button class="btn" type="button" wire:click="detect" wire:loading.attr="disabled" wire:target="detect">
                         <x-menu-icon name="search" />
@@ -127,4 +127,6 @@
             <p class="mt-3 text-[12px] text-muted">Find chats reads the bot's recent messages. If a group is missing, send a new message there and try again. Bots in groups need privacy mode off, or a message that mentions them.</p>
         </x-layer-card>
     </form>
+
+    <livewire:settings.telegram-chats />
 </div>

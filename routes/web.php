@@ -16,8 +16,10 @@ use App\Http\Controllers\PanelTaskController;
 use App\Http\Controllers\PhpMyAdminController;
 use App\Http\Controllers\TerminalSessionController;
 use App\Http\Controllers\WebsiteFileController;
+use App\Livewire\Account\Profile as AccountProfile;
 use App\Livewire\Account\Security as AccountSecurity;
 use App\Livewire\Ai\Chat as AiChat;
+use App\Livewire\Auth\AcceptInvitation;
 use App\Livewire\Auth\CloudLogin;
 use App\Livewire\Auth\Login;
 use App\Livewire\Backups\Index as BackupsIndex;
@@ -39,6 +41,7 @@ use App\Livewire\Monitoring\Server as MonitoringServer;
 use App\Livewire\Plugins\Index as PluginsIndex;
 use App\Livewire\Security\Access as SecurityAccess;
 use App\Livewire\Security\PrivateKeys;
+use App\Livewire\Security\Users as SecurityUsers;
 use App\Livewire\Server\Edit as ServerEdit;
 use App\Livewire\Server\Index as ServerIndex;
 use App\Livewire\Server\Nginx as ServerNginx;
@@ -57,6 +60,7 @@ use App\Livewire\Sources\GithubForm;
 use App\Livewire\Sources\GithubShow;
 use App\Livewire\Sources\Index as SourceIndex;
 use App\Livewire\Tools\FileManager;
+use App\Livewire\Tools\SitePicker;
 use App\Livewire\Tools\Terminal as ToolsTerminal;
 use App\Livewire\Tunnels\Form as TunnelForm;
 use App\Livewire\Tunnels\Index as TunnelIndex;
@@ -74,6 +78,8 @@ use Illuminate\Support\Facades\Storage;
 Route::get('/setup', CreateAdmin::class)->name('setup');
 Route::get('/setup/two-factor', EnableTwoFactor::class)->name('setup.two-factor');
 Route::get('/login', Login::class)->name('login');
+// Registration link made in Security → Users and invites.
+Route::get('/invite/{token}', AcceptInvitation::class)->where('token', '[A-Za-z0-9]{48}')->middleware('throttle:30,1')->name('invite');
 // Open panel from Laravelify Cloud: a one-time code checked with Cloud, then the authenticator code.
 Route::get('/cloud-login', CloudLoginController::class)->middleware('throttle:20,1')->name('cloud-login');
 Route::get('/cloud-login/confirm', CloudLogin::class)->name('cloud-login.confirm');
@@ -136,6 +142,8 @@ Route::get('/backups/storages', BackupStorages::class)->name('backups.storages')
 Route::get('/backups/schedules/create/{kind}', BackupScheduleForm::class)->whereIn('kind', ['database', 'files'])->name('backups.schedules.create');
 Route::get('/backups/schedules/{schedule}/edit', BackupScheduleForm::class)->name('backups.schedules.edit');
 
+// Files, terminal, and database of the websites an invited account was given.
+Route::get('/my-websites/{tool}', SitePicker::class)->whereIn('tool', ['files', 'terminal', 'database'])->name('my-websites');
 Route::get('/files', FileManager::class)->name('files.index');
 Route::get('/files/download', [WebsiteFileController::class, 'global'])->name('files.download');
 Route::get('/tasks/{panelTask}/download', [PanelTaskController::class, 'download'])->name('tasks.download');
@@ -173,7 +181,9 @@ Route::get('/settings/mcp', SettingsMcp::class)->name('settings.mcp');
 Route::get('/settings/cloudflare', SettingsCloudflare::class)->name('settings.cloudflare');
 Route::get('/settings/panel-address', PanelAddress::class)->name('settings.panel-address');
 Route::get('/security/access', SecurityAccess::class)->name('security.access');
+Route::get('/security/users', SecurityUsers::class)->name('security.users');
 Route::get('/security/private-keys', PrivateKeys::class)->name('security.private-keys');
+Route::get('/account', AccountProfile::class)->name('account.profile');
 Route::get('/account/security', AccountSecurity::class)->name('account.security');
 
 Route::get('/sources', SourceIndex::class)->name('sources.index');

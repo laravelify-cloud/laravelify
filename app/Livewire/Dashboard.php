@@ -8,26 +8,44 @@ use App\Models\Group;
 use App\Models\ServerSample;
 use App\Models\Website;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 
 class Dashboard extends PanelComponent
 {
     public function render(): View
     {
-        $groupCount = Group::query()->count();
-        $websiteCount = Website::query()->count();
-        $tunnelCount = CloudflareTunnel::query()->count();
+        $user = auth()->user();
+        $full = $user->hasFullAccess();
+        $groupCount = Group::query()->visibleTo($user)->count();
+        $websiteCount = Website::query()->visibleTo($user)->count();
+        $tunnelCount = $full ? CloudflareTunnel::query()->count() : 0;
 
         return view('livewire.dashboard', [
+            'full' => $full,
             'groupCount' => $groupCount,
             'websiteCount' => $websiteCount,
             'tunnelCount' => $tunnelCount,
-            'liveWebsiteCount' => Website::query()->where('enabled', true)->count(),
+            'liveWebsiteCount' => Website::query()->visibleTo($user)->where('enabled', true)->count(),
             'week' => $this->deploymentWeek(),
-            'server' => ServerSample::query()->where('at', '>=', now()->subMinutes(15))->latest('at')->first(),
-            'onboarding' => $this->onboardingSteps($groupCount, $websiteCount, $tunnelCount),
-            'firstGroup' => Group::query()->oldest('id')->first(),
-            'deployments' => Deployment::query()->with('website')->latest()->limit(8)->get(),
+            'server' => ! $user->canSeeServer() ? null : ServerSample::query()->where('at', '>=', now()->subMinutes(15))->latest('at')->first(),
+            'onboarding' => ! $full ? [] : $this->onboardingSteps($groupCount, $websiteCount, $tunnelCount),
+            'firstGroup' => Group::query()->visibleTo($user)->oldest('id')->first(),
+            'deployments' => $this->deployments()->with('website')->latest()->limit(8)->get(),
         ])->layout('layouts.app')->title('Dashboard');
+    }
+
+    /**
+     * Deployments this account may see: all of them, or those of its websites.
+     *
+     * @return Builder<Deployment>
+     */
+    private function deployments(): Builder
+    {
+        $user = auth()->user();
+
+        return $user->hasFullAccess()
+            ? Deployment::query()
+            : Deployment::query()->whereIn('website_id', Website::query()->visibleTo($user, 'deployments')->select('id'));
     }
 
     /**
@@ -37,7 +55,7 @@ class Dashboard extends PanelComponent
      */
     protected function deploymentWeek(): array
     {
-        $counts = Deployment::query()
+        $counts = $this->deployments()
             ->where('created_at', '>=', now()->subDays(7))
             ->selectRaw('status, count(*) as total')
             ->groupBy('status')

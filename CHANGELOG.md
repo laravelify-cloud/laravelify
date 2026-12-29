@@ -4,6 +4,14 @@ All notable changes are listed here. Releases follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [0.3.0-beta.109] - 2026-12-29
+
+- **Give other people access.** Security → Users and invites: choose all websites, or only some groups and websites, as Read only, Read and write, or Full permission, and set each website section to Off, Read, or Read and write. You get a registration link that works once, for 1, 7, or 30 days. The person registers, sets up two-factor, and sees only what you gave. Change or remove their access at any time.
+- **Sections that can expose secrets or run commands are off until you choose them**: Environment, Runtime, Nginx, Processes, Terminal, Files, Database, VS Code, and Danger zone. The Git repository, GitHub App, and tunnel of a website stay with the owner and accounts with full permission.
+- **My account.** Everyone sets their own name, email, password, and Telegram ID, and picks which of their websites and events write to their Telegram.
+- **Several Telegram chats.** Settings → Telegram bot → More chats: each chat gets only the groups, websites, and events you choose. Needs your own bot.
+- Accounts that already exist become owners when you update; nothing changes for them.
+
 ## [0.3.0-beta.108] - 2026-12-22
 
 - **Suspicious IPs can be blocked automatically.** Monitoring → Security: choose after how many suspicious requests (3, 5, 10, or 25 in 7 days) an IP is blocked, for one website or all of them. A Telegram message lists the blocked IPs. This server, Cloudflare, people signed in to the panel, and IPs you unblock are never blocked.

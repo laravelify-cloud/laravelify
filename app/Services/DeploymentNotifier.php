@@ -15,12 +15,12 @@ class DeploymentNotifier
 
     public function started(Deployment $deployment): ?string
     {
-        return $this->telegram->notify('deploy_started', $this->message('🚀', 'Deployment started', $deployment), $this->buttons($deployment));
+        return $this->telegram->notify('deploy_started', $this->message('🚀', 'Deployment started', $deployment), $this->buttons($deployment), $deployment->website);
     }
 
     public function succeeded(Deployment $deployment): ?string
     {
-        return $this->telegram->notify('deploy_succeeded', $this->message('✅', 'Deployment succeeded', $deployment), $this->buttons($deployment, true));
+        return $this->telegram->notify('deploy_succeeded', $this->message('✅', 'Deployment succeeded', $deployment), $this->buttons($deployment, true), $deployment->website);
     }
 
     public function failed(Deployment $deployment, string $error): ?string
@@ -34,12 +34,12 @@ class DeploymentNotifier
             ."\n\n⚠️ <b>Error</b>\n".Telegram::escape($error)
             .($tail !== '' ? "\n\n<pre>".Telegram::escape(mb_substr($tail, -1500)).'</pre>' : '');
 
-        return $this->telegram->notify('deploy_failed', $body, $this->buttons($deployment));
+        return $this->telegram->notify('deploy_failed', $body, $this->buttons($deployment), $deployment->website);
     }
 
     public function cancelled(Deployment $deployment): ?string
     {
-        return $this->telegram->notify('deploy_cancelled', $this->message('⏹', 'Deployment stopped', $deployment), $this->buttons($deployment));
+        return $this->telegram->notify('deploy_cancelled', $this->message('⏹', 'Deployment stopped', $deployment), $this->buttons($deployment), $deployment->website);
     }
 
     public function webhookIgnored(Website $website, string $reason): ?string
@@ -48,6 +48,7 @@ class DeploymentNotifier
             'webhook_ignored',
             '⏭ Laravelify: Push skipped for <b>'.Telegram::escape($website->name).'</b>'."\n\n".Telegram::escape(ucfirst($reason)),
             [['text' => 'Deployments', 'url' => route('websites.show', $website).'?tab=deployments']],
+            $website,
         );
     }
 

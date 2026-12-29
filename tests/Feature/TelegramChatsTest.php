@@ -1,0 +1,132 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\Account\Profile;
+use App\Livewire\Settings\TelegramChats;
+use App\Models\Group;
+use App\Models\Setting;
+use App\Models\TelegramChat;
+use App\Models\User;
+use App\Models\Website;
+use App\Services\Telegram;
+use App\Services\TwoFactor;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class TelegramChatsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Website $website;
+
+    private Website $other;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => []])]);
+        $this->website = Website::factory()->create();
+        $this->other = Website::factory()->create();
+
+        foreach (['telegram_enabled' => '1', 'telegram_bot_token' => '123456:ABCDEFGHIJKLMNOPQRSTUVWX', 'telegram_chat_id' => '-1001', 'telegram_events' => json_encode(array_keys(Telegram::EVENTS))] as $key => $value) {
+            Setting::putValue($key, $value);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function chatsWritten(string $event, ?Website $website): array
+    {
+        $before = count(Http::recorded());
+        app(Telegram::class)->notify($event, 'Hello', [], $website);
+
+        return Http::recorded()->slice($before)->map(fn (array $pair): string => (string) $pair[0]['chat_id'])->values()->all();
+    }
+
+    public function test_a_chat_for_one_group_gets_only_its_websites(): void
+    {
+        TelegramChat::factory()->create(['chat_id' => '-2002', 'all_websites' => false, 'group_ids' => [$this->website->group_id]]);
+
+        $this->assertSame(['-1001', '-2002'], $this->chatsWritten('deploy_failed', $this->website));
+        $this->assertSame(['-1001'], $this->chatsWritten('deploy_failed', $this->other));
+        $this->assertSame(['-1001'], $this->chatsWritten('disk_high', null));
+    }
+
+    public function test_a_chat_gets_only_its_events_and_nothing_while_off(): void
+    {
+        $chat = TelegramChat::factory()->create(['chat_id' => '-2002', 'events' => ['site_down']]);
+
+        $this->assertSame(['-1001'], $this->chatsWritten('deploy_failed', $this->website));
+        $this->assertSame(['-1001', '-2002'], $this->chatsWritten('site_down', $this->website));
+
+        $chat->update(['enabled' => false]);
+        $this->assertSame(['-1001'], $this->chatsWritten('site_down', $this->website));
+    }
+
+    public function test_someones_own_telegram_follows_their_access(): void
+    {
+        $member = User::factory()->member(['websites' => [$this->website->id => 'read'], 'sections' => ['deployments' => 'read'], 'server' => true])->create();
+        TelegramChat::factory()->create(['user_id' => $member->id, 'chat_id' => '777']);
+
+        $this->assertSame(['-1001', '777'], $this->chatsWritten('deploy_failed', $this->website));
+        $this->assertSame(['-1001'], $this->chatsWritten('deploy_failed', $this->other));
+        $this->assertSame(['-1001'], $this->chatsWritten('issue_new', $this->website), 'Monitoring was not given.');
+        $this->assertSame(['-1001'], $this->chatsWritten('disk_high', null));
+    }
+
+    public function test_one_failing_chat_does_not_stop_the_others(): void
+    {
+        Http::swap(new Factory);
+        Http::fake(fn (Request $request) => $request['chat_id'] === '-2002'
+            ? Http::response(['ok' => false, 'description' => 'Bad Request: chat not found'])
+            : Http::response(['ok' => true]));
+        $broken = TelegramChat::factory()->create(['chat_id' => '-2002']);
+        TelegramChat::factory()->create(['chat_id' => '-3003']);
+
+        $this->assertSame(['-1001', '-2002', '-3003'], $this->chatsWritten('site_down', $this->website));
+        $this->assertStringContainsString('chat not found', $broken->fresh()->last_error);
+    }
+
+    public function test_the_owner_adds_a_chat_for_chosen_websites(): void
+    {
+        $this->actingAs(User::factory()->create([
+            'two_factor_secret' => app(TwoFactor::class)->generateSecret(),
+            'two_factor_confirmed_at' => now(),
+        ]));
+
+        Livewire::test(TelegramChats::class)
+            ->call('add')
+            ->set(['name' => 'Team', 'chatId' => '-100200300'])
+            ->call('save')->assertHasErrors('websiteIds')
+            ->set('groupIds', [(string) $this->website->group_id])
+            ->call('save')->assertHasNoErrors()
+            ->assertSee(Group::query()->find($this->website->group_id)->name);
+
+        $this->assertSame([$this->website->group_id], TelegramChat::query()->sole()->group_ids);
+    }
+
+    public function test_a_member_saves_their_own_id_for_their_own_websites_only(): void
+    {
+        $member = User::factory()->member(['websites' => [$this->website->id => 'read'], 'sections' => ['deployments' => 'read']])->create();
+        $this->actingAs($member);
+
+        Livewire::test(Profile::class)
+            ->set('chatId', '-100200300')->call('saveTelegram')->assertHasErrors('chatId')
+            ->set('chatId', '777')
+            ->set('allWebsites', false)
+            ->set('websiteIds', [(string) $this->website->id, (string) $this->other->id])
+            ->set('events', ['deploy_failed', 'disk_high'])
+            ->call('saveTelegram')->assertHasNoErrors();
+
+        $chat = $member->telegramChat()->sole();
+        $this->assertSame([$this->website->id], $chat->website_ids);
+        $this->assertSame(['deploy_failed'], $chat->events);
+    }
+}

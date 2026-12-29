@@ -242,7 +242,7 @@ class AccessGate
             return null;
         }
 
-        if (! $this->accepts($settings, (string) $username, (string) $password)) {
+        if (! $this->accepts($settings, (string) $username, (string) $password, $target === 'panel')) {
             // Not a new wrong try: the last accepted answer (an old code the browser repeats after
             // the pass ran out), or the same wrong answer again within seconds (the browser loads
             // several files at once, and nginx asks again after its internal redirect).
@@ -267,15 +267,17 @@ class AccessGate
     }
 
     /**
+     * The panel's own prompt takes the code of any of its accounts ($anyAccount); phpMyAdmin and
+     * websites only the owner's.
+     *
      * @param  array{enabled: bool, method: string, username: string, password_hash: string}  $settings
      */
-    public function accepts(array $settings, string $username, string $password): bool
+    public function accepts(array $settings, string $username, string $password, bool $anyAccount = false): bool
     {
         if ($settings['method'] === self::METHOD_CODE) {
-            $admin = $this->admin();
 
             foreach ([$username, $password] as $candidate) {
-                if ($admin && preg_match('/^\d{6}$/', trim($candidate)) === 1 && $this->twoFactor->verify($admin, trim($candidate))) {
+                if (preg_match('/^\d{6}$/', trim($candidate)) === 1 && $this->codeAccepted(trim($candidate), $anyAccount)) {
                     return true;
                 }
             }
@@ -296,17 +298,22 @@ class AccessGate
             return false;
         }
 
-        $admin = $this->admin();
-        $code = substr($password, -6);
+        return Hash::check(substr($password, 0, -6), $settings['password_hash'])
+            && $this->codeAccepted(substr($password, -6), $anyAccount);
+    }
 
-        return $admin !== null
-            && Hash::check(substr($password, 0, -6), $settings['password_hash'])
-            && $this->twoFactor->verify($admin, $code);
+    private function codeAccepted(string $code, bool $anyAccount): bool
+    {
+        $users = $anyAccount
+            ? User::query()->whereNotNull('two_factor_confirmed_at')->orderBy('id')->get()
+            : collect([$this->admin()])->filter();
+
+        return $users->contains(fn (User $user): bool => $this->twoFactor->verify($user, $code));
     }
 
     public function admin(): ?User
     {
-        return User::query()->whereNotNull('two_factor_confirmed_at')->orderBy('id')->first();
+        return User::query()->whereNotNull('two_factor_confirmed_at')->where('role', '!=', User::MEMBER)->orderBy('id')->first();
     }
 
     private function hasPass(Request $request, string $target): bool

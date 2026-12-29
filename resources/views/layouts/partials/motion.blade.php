@@ -63,12 +63,13 @@
         return labels.length === 3 && labels[2].length === 2 && ['co', 'com', 'net', 'org', 'gov', 'edu', 'ac'].indexOf(labels[1]) !== -1;
     };
 
-    window.websitePage = function () {
-        var allowed = ['general', 'environment', 'runtime', 'php', 'nginx', 'security', 'redirects', 'processes', 'deployments', 'monitoring', 'logs', 'glitchtip', 'health', 'terminal', 'files', 'danger'];
+    // "sections": the ones this account may open, in the order of the menu.
+    window.websitePage = function (sections) {
+        var allowed = sections;
         var params = new URLSearchParams(window.location.search);
         // ?tab=errors is the GlitchTip tab's old name.
         var requested = params.get('tab') === 'errors' ? 'glitchtip' : params.get('tab');
-        var tab = allowed.indexOf(requested) === -1 ? 'general' : requested;
+        var tab = allowed.indexOf(requested) === -1 ? (allowed[0] || '') : requested;
 
         return {
             tab: tab,

@@ -15,11 +15,13 @@
         </x-slot:actions>
     </x-page-header>
 
+    @if ($full)
     <nav class="segmented self-start" role="tablist" aria-label="Monitoring sections">
         @foreach (['overview' => 'Overview', 'issues' => 'Issues', 'performance' => 'Performance', 'logs' => 'Logs'] as $key => $label)
             <button type="button" role="tab" aria-pressed="{{ $tab === $key ? 'true' : 'false' }}" wire:click="$set('tab', '{{ $key }}')">{{ $label }}</button>
         @endforeach
     </nav>
+    @endif
 
     @if ($tab !== 'overview')
         <livewire:monitoring.glitchtip :section="$tab" :key="'glitchtip-'.$tab" />
@@ -51,7 +53,7 @@
     @if ($websites->isEmpty())
         <div class="mon-card mon-empty">
             <x-menu-icon name="chart" class="size-5" />
-            No websites yet. Create one from Groups to start monitoring it.
+            {{ $full ? 'No websites yet. Create one from Groups to start monitoring it.' : 'Your access has no websites to monitor.' }}
         </div>
     @else
         <div class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">

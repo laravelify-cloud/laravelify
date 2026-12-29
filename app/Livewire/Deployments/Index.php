@@ -21,7 +21,13 @@ class Index extends PanelComponent
 
     public function deploy(int $websiteId): void
     {
-        $website = Website::query()->findOrFail($websiteId);
+        $website = Website::query()->visibleTo(auth()->user(), 'deployments')->findOrFail($websiteId);
+
+        if (! auth()->user()->canChange($website, 'deployments')) {
+            $this->toast('You have read-only access to '.$website->name.'.', 'error');
+
+            return;
+        }
 
         if (! $website->enabled) {
             $this->toast($website->name.' is turned off. Turn it on in its Danger zone to deploy.', 'error');
@@ -41,6 +47,7 @@ class Index extends PanelComponent
     public function render()
     {
         $websites = Website::query()
+            ->visibleTo(auth()->user(), 'deployments')
             ->with('group')
             ->when(trim($this->search) !== '', fn ($query) => $query->where('name', 'like', '%'.trim($this->search).'%'))
             ->orderBy('name')

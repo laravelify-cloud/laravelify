@@ -86,7 +86,7 @@ Then it works through the install one step at a time, with a spinner, a check ma
 │  Node.js              22 24 (system: 24)
 │  Log                  /var/log/laravelify-install.log
 │
-◆  Downloaded Laravelify 0.3.0-beta.108 4s
+◆  Downloaded Laravelify 0.3.0-beta.109 4s
 ◆  Installing nginx, Redis, Supervisor, Git, and tools 38s
 ◆  Installing PHP 8.3 (FPM, CLI, MySQL, Redis, GD, intl, and more) 51s
 ◆  Installing PHP 8.4 (FPM, CLI, MySQL, Redis, GD, intl, and more) 47s
@@ -95,7 +95,7 @@ Then it works through the install one step at a time, with a spinner, a check ma
    …
 ◆  Turning on the firewall (SSH, 80, 443, 8000) 2s
 │
-└  Laravelify 0.3.0-beta.108 is installed (7m 40s)
+└  Laravelify 0.3.0-beta.109 is installed (7m 40s)
 ```
 
 It ends with your setup link, like `http://203.0.113.10:8000/setup?token=…`.
@@ -177,7 +177,7 @@ The panel lives in `/opt/laravelify`, websites in `/var/www/<slug>`, and the ins
 - **Uptime checks**, **issues** (Laravel errors grouped by exception and line, with stack traces), **heartbeats** for cron jobs.
 - **Attack detection**: SQL injection, XSS, path traversal, scanners, and attack tools. Block an IP in one click, or let the panel **block suspicious IPs by itself** (also the ones blacklisted on AbuseIPDB) and list them on Telegram.
 - **Server monitoring**: live CPU, memory, load, disk, network, services, and the busiest processes.
-- **Telegram alerts** for deploys, downtime, crashed workers, error spikes, slow responses, attacks, a full disk, and pending security patches. With your own bot, or through the Laravelify Cloud bot with no setup.
+- **Telegram alerts** for deploys, downtime, crashed workers, error spikes, slow responses, attacks, a full disk, and pending security patches. With your own bot, or through the Laravelify Cloud bot with no setup. More chats can each get **only the groups or websites you choose**.
 - **GlitchTip error tracking** on the server (open source, nothing leaves it): one click installs it with a live progress bar, every website gets its project and key, and **Install SDK in the code** adds Sentry to the app and deploys.
 - **Fix with AI**: select one or several issues, pick the model and effort, and the AI chat opens with them ready to fix.
 
@@ -264,7 +264,7 @@ Updates download the newest release, run the migrations, restart the panel's wor
 
 ## Security model
 
-- **One admin, two-factor sign-in required**, and secrets (tokens, passwords, `.env` values) are only shown after a fresh authenticator code.
+- **No open registration, two-factor sign-in required.** Other people join only with a one-time link from the owner, and get only the websites and sections chosen for them (read only, or read and write). Secrets (tokens, passwords, `.env` values) are only shown after a fresh authenticator code.
 - **Separate users**: the panel runs as `laravelify` with its own PHP-FPM pool; every website runs as its own user (`lfy-<slug>`), so a site cannot read the panel or another site.
 - **Sandboxed terminal**: commands run as the site's user, with the rest of the system read-only, a private `/tmp`, and a time limit.
 - **Least privilege for root**: the panel may only run `scripts/host-apply.sh` as root, and that script validates everything it is given.

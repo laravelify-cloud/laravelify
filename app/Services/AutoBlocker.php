@@ -232,7 +232,7 @@ class AutoBlocker
 
         $this->telegram->notify('ip_blocked', $html, [
             ['text' => 'Open security', 'url' => route('websites.show', ['website' => $website, 'tab' => 'monitoring', 'view' => 'security'])],
-        ]);
+        ], $website);
     }
 
     private function pauseKey(Website $website): string

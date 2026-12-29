@@ -4,6 +4,7 @@ use App\Http\Controllers\AccessGateController;
 use App\Http\Controllers\CodeEditorGateController;
 use App\Http\Controllers\CodeWorkspaceShareController;
 use App\Http\Controllers\PanelAddressCheckController;
+use App\Http\Middleware\MemberAccess;
 use App\Http\Middleware\PanelAccess;
 use App\Http\Middleware\PanelGate;
 use App\Http\Middleware\SecurityHeaders;
@@ -29,18 +30,18 @@ return Application::configure(basePath: dirname(__DIR__))
             // answers 204 or 401 itself, so the panel's login redirects are left out.
             Route::get('/_access/code', CodeEditorGateController::class)
                 ->middleware('web')
-                ->withoutMiddleware([PanelGate::class, PanelAccess::class])
+                ->withoutMiddleware([PanelGate::class, PanelAccess::class, MemberAccess::class])
                 ->name('access.code');
             // A VS Code workspace's share link opens its editor for anyone who has it, and an editor
             // that stopped while idle starts again from here: no panel login or access prompt.
             Route::get('/code-share/{share}', [CodeWorkspaceShareController::class, 'open'])
                 ->middleware(['web', 'throttle:30,1'])
-                ->withoutMiddleware([PanelGate::class, PanelAccess::class])
+                ->withoutMiddleware([PanelGate::class, PanelAccess::class, MemberAccess::class])
                 ->where('share', '[a-z0-9]{40}')
                 ->name('workspaces.shared');
             Route::get('/code-restart/{token}', [CodeWorkspaceShareController::class, 'restart'])
                 ->middleware('web')
-                ->withoutMiddleware([PanelGate::class, PanelAccess::class])
+                ->withoutMiddleware([PanelGate::class, PanelAccess::class, MemberAccess::class])
                 ->where('token', '[a-z0-9]{32}')
                 ->name('websites.vscode.restart');
         },
@@ -63,6 +64,7 @@ return Application::configure(basePath: dirname(__DIR__))
             SecurityHeaders::class,
             PanelAccess::class,
             PanelGate::class,
+            MemberAccess::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [

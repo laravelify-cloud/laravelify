@@ -59,9 +59,10 @@ class Index extends PanelComponent
             'tasks' => $tasks,
             'tasksActive' => $tasks->contains(fn ($task) => $task->isActive()),
             'switching' => $this->switchingGroupIds($tasks),
-            'groups' => Group::query()->withCount([
-                'websites',
-                'websites as disabled_count' => fn ($query) => $query->where('enabled', false),
+            'full' => auth()->user()->hasFullAccess(),
+            'groups' => Group::query()->visibleTo(auth()->user())->withCount([
+                'websites' => fn ($query) => $query->visibleTo(auth()->user()),
+                'websites as disabled_count' => fn ($query) => $query->visibleTo(auth()->user())->where('enabled', false),
             ])->orderBy('name')->get(),
         ])->layout('layouts.app')->title('Groups');
     }

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Services\DisplayTime;
+use App\Services\MemberGuard;
 use App\Services\PanelWorker;
 use App\Services\PortAllocator;
 use App\Services\ServerProcesses;
@@ -32,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Invited accounts: what each page and action needs.
+        $this->app->make(MemberGuard::class)->register();
+
         // The panel's queue worker says it is alive (see PanelWorker: the watchdog and the banner).
         Queue::looping(fn () => PanelWorker::beat());
 

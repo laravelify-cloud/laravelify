@@ -8,9 +8,9 @@
             <p class="page-summary">{{ $tableCount }} tables · {{ \Illuminate\Support\Number::fileSize($totalSize, precision: 1) }}</p>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-            <button class="btn" type="button" @click="open = true" @disabled($importing)><x-menu-icon name="upload" /> Import SQL</button>
+            @if ($full)<button class="btn" type="button" @click="open = true" @disabled($importing)><x-menu-icon name="upload" /> Import SQL</button>@endif
             <button class="btn" type="button" wire:click="openExport"><x-menu-icon name="download" /> Export SQL</button>
-            <button class="btn" type="button" wire:click="backup" wire:confirm="Back up {{ $database }} now to your backup storage?"><x-menu-icon name="backup" /> Back up</button>
+            @if ($full)<button class="btn" type="button" wire:click="backup" wire:confirm="Back up {{ $database }} now to your backup storage?"><x-menu-icon name="backup" /> Back up</button>@endif
         </div>
     </div>
 
@@ -69,11 +69,15 @@
 
     <div class="segmented self-start" role="tablist">
         <button type="button" wire:click="$set('tab', 'tables')" aria-pressed="{{ $tab === 'tables' ? 'true' : 'false' }}">Tables</button>
+        @if ($full)
         <button type="button" wire:click="$set('tab', 'sql')" aria-pressed="{{ $tab === 'sql' ? 'true' : 'false' }}">SQL</button>
         <button type="button" wire:click="$set('tab', 'history')" aria-pressed="{{ $tab === 'history' ? 'true' : 'false' }}">History</button>
         <button type="button" wire:click="$set('tab', 'objects')" aria-pressed="{{ $tab === 'objects' ? 'true' : 'false' }}">Triggers, events, routines</button>
+        @endif
         <button type="button" wire:click="$set('tab', 'search')" aria-pressed="{{ $tab === 'search' ? 'true' : 'false' }}">Search</button>
+        @if ($full)
         <button type="button" wire:click="$set('tab', 'changes')" aria-pressed="{{ $tab === 'changes' ? 'true' : 'false' }}">Changes</button>
+        @endif
     </div>
 
     @if ($error)
@@ -83,6 +87,7 @@
     @if ($tab === 'tables')
         <x-layer-card title="Tables" helper="Rows and sizes are MySQL's own figures and can be a little behind. Tick tables to empty or drop them together." flush>
             <div x-data="{ count: 0 }" @grid-selection="count = $event.detail.count">
+                @if ($changeable)
                 <div class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5" x-show="count > 0" x-cloak>
                     <span class="text-[13px] font-medium"><span x-text="count"></span> selected</span>
                     <button class="btn btn-sm" type="button"
@@ -94,6 +99,7 @@
                         <x-menu-icon name="danger" class="size-4" /> Drop selected
                     </button>
                 </div>
+                @endif
             @include('livewire.database.partials.local-grid', ['spec' => [
                 'key' => 'tables-mysql',
                 'select' => 'Table',

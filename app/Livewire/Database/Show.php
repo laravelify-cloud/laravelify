@@ -11,6 +11,7 @@ use App\Models\PanelTask;
 use App\Services\BackupManager;
 use App\Services\CryptoMethods;
 use App\Services\DatabaseBrowser;
+use App\Services\MemberGuard;
 use App\Services\PanelTaskRunner;
 use Livewire\Attributes\Url;
 use Throwable;
@@ -161,7 +162,7 @@ class Show extends PanelComponent
 
         try {
             $term = $this->query;
-            $method = $this->mode === 'data' && $this->searchCrypto !== '' ? CryptoMethod::query()->find((int) $this->searchCrypto) : null;
+            $method = $this->mode === 'data' && $this->searchCrypto !== '' && auth()->user()->hasFullAccess() ? CryptoMethod::query()->find((int) $this->searchCrypto) : null;
 
             if ($method && trim($this->query) !== '') {
                 $term = $crypto->encrypt($method, trim($this->query));
@@ -252,6 +253,13 @@ class Show extends PanelComponent
 
     public function render(DatabaseBrowser $browser)
     {
+        // SQL, routines, and history reach past one database, so members get its tables and search.
+        $full = auth()->user()->hasFullAccess();
+
+        if (! $full && ! in_array($this->tab, ['tables', 'search'], true)) {
+            $this->tab = 'tables';
+        }
+
         $tables = [];
         $objects = ['trigger' => [], 'event' => [], 'procedure' => [], 'function' => []];
         $error = null;
@@ -271,6 +279,8 @@ class Show extends PanelComponent
             ->values();
 
         return view('livewire.database.show', [
+            'full' => $full,
+            'changeable' => MemberGuard::canChangeDatabase(auth()->user(), $this->database),
             'importing' => $this->importing(),
             'tables' => $shown,
             'tableCount' => count($tables),

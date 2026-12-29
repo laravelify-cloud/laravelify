@@ -55,7 +55,7 @@ class MonitorAlerts
                 .'• Level: '.Telegram::escape($issue->level)."\n"
                 .'• Seen: '.$issue->occurrences.' '.($issue->occurrences === 1 ? 'time' : 'times');
 
-            $this->telegram->notify('issue_new', $html, $this->buttons($website, 'issues'));
+            $this->telegram->notify('issue_new', $html, $this->buttons($website, 'issues'), $website);
             $report[] = $website->name.': issue '.$kind.' ('.$issue->title().')';
         }
 
@@ -89,7 +89,7 @@ class MonitorAlerts
                 .'• Alert limit: '.number_format($threshold)."\n\n"
                 .'Check the Issues and Logs tabs for the cause.';
 
-            $this->telegram->notify('error_spike', $html, $this->buttons($website, 'requests'));
+            $this->telegram->notify('error_spike', $html, $this->buttons($website, 'requests'), $website);
             $report[] = $website->name.': error spike alerted';
         }
 
@@ -104,7 +104,7 @@ class MonitorAlerts
                 .'• Average: '.number_format((int) round($minutes->sum('duration_sum') / $requests)).' ms'."\n"
                 .'• Requests: '.number_format($requests);
 
-            $this->telegram->notify('slow_site', $html, $this->buttons($website, 'requests'));
+            $this->telegram->notify('slow_site', $html, $this->buttons($website, 'requests'), $website);
             $report[] = $website->name.': slow alerted';
         }
 
@@ -162,7 +162,7 @@ class MonitorAlerts
                 .($sample ? '• Example: <code>'.Telegram::escape(mb_strimwidth($sample->method.' '.$sample->uri, 0, 200, '…')).'</code>' : '')."\n\n"
                 .'Block the IP from the Security view of the Monitoring tab.';
 
-            $this->telegram->notify('threat_detected', $html, $this->buttons($website, 'security'));
+            $this->telegram->notify('threat_detected', $html, $this->buttons($website, 'security'), $website);
             $report[] = $website->name.': attack from '.$attacker->ip.' alerted';
         }
 

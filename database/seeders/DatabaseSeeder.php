@@ -13,7 +13,7 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        User::query()->updateOrCreate(
+        $user = User::query()->updateOrCreate(
             ['email' => 'admin@example.com'],
             [
                 'name' => 'Admin',
@@ -23,5 +23,6 @@ class DatabaseSeeder extends Seeder
                 'email_verified_at' => now(),
             ],
         );
+        $user->forceFill(['role' => User::OWNER])->save();
     }
 }

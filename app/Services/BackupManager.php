@@ -220,7 +220,7 @@ class BackupManager
     {
         $succeeded = array_values(array_filter($runs, fn (BackupRun $run) => $run->status === BackupRun::SUCCESS));
 
-        if ($succeeded === [] || ! $this->telegram->enabled('backup_succeeded')) {
+        if ($succeeded === [] || ! $this->telegram->wanted('backup_succeeded')) {
             return;
         }
 

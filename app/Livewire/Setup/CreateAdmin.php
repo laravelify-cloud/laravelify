@@ -63,6 +63,7 @@ class CreateAdmin extends Component
             'email' => $validated['email'],
             'password' => $validated['password'],
         ]);
+        $user->forceFill(['role' => User::OWNER])->save();
 
         Auth::login($user);
         session()->regenerate();

@@ -65,7 +65,9 @@
 
                     <div class="mt-auto flex items-center gap-2 pt-1">
                         <a class="btn btn-sm flex-1" href="{{ route('websites.show', $website) }}?tab=deployments" wire:navigate><x-menu-icon name="terminal" class="size-3.5" /> {{ $live ? 'Watch live' : 'View log' }}</a>
+                        @if (auth()->user()->canChange($website, 'deployments'))
                         <button class="btn btn-sm btn-primary" type="button" wire:click="deploy({{ $website->id }})" wire:loading.attr="disabled" wire:target="deploy({{ $website->id }})" @disabled($live)><x-menu-icon name="rocket" class="size-3.5" /> Deploy</button>
+                        @endif
                     </div>
                 </div>
             @endforeach

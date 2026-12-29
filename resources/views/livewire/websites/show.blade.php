@@ -14,10 +14,19 @@
     if (! $website->hasProcessFile()) {
         unset($navGroups['observe'][1]['processes']);
     }
+
+    // An invited account sees only the sections it was given.
+    foreach ($navGroups as $groupKey => [$groupLabel, $items]) {
+        $navGroups[$groupKey][1] = array_filter($items, fn (string $key): bool => $sees[$key], ARRAY_FILTER_USE_KEY);
+    }
+
+    $navGroups = array_filter($navGroups, fn (array $group): bool => $group[1] !== []);
+    $tabs = collect($navGroups)->flatMap(fn (array $group): array => array_keys($group[1]))->values();
+    $readOnlyTabs = $tabs->reject(fn (string $key): bool => $changes[$key])->values();
 @endphp
 
 <div
-    x-data="websitePage()"
+    x-data="websitePage(@js($tabs))"
     class="flex flex-col gap-6"
     @input="markDirty($event)"
     @change="markDirty($event)"
@@ -86,10 +95,12 @@
                         </a>
                     @endif
                     <div class="dropdown-sep"></div>
-                    <button class="dropdown-option" role="menuitem" type="button" @click="copyToClipboard(@js($webhookUrl), 'Webhook URL copied.'); open = false">
-                        <x-menu-icon name="webhook" />
-                        <span class="flex-1">Copy webhook URL</span>
-                    </button>
+                    @if ($full)
+                        <button class="dropdown-option" role="menuitem" type="button" @click="copyToClipboard(@js($webhookUrl), 'Webhook URL copied.'); open = false">
+                            <x-menu-icon name="webhook" />
+                            <span class="flex-1">Copy webhook URL</span>
+                        </button>
+                    @endif
                     <button class="dropdown-option" role="menuitem" type="button" @click="copyToClipboard(@js((string) $website->deploy_path), 'Path copied.'); open = false" title="{{ $website->deploy_path }}">
                         <x-menu-icon name="files" />
                         <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-muted">{{ $website->deploy_path }}</span>
@@ -98,7 +109,14 @@
                 </div>
             </div>
 
-            @if (app(\App\Services\ProjectWorkspace::class)->supports($website))
+            @if (! $full && $sees['database'] && filled($website->db_name) && in_array($website->db_engine, [null, '', \App\Support\DatabaseEngines::MYSQL], true))
+                <a class="app-tab" href="{{ route('database.show', $website->db_name) }}" wire:navigate title="The tables and rows of this website">
+                    <x-menu-icon name="database" class="size-3.5 opacity-70" />
+                    Database
+                </a>
+            @endif
+
+            @if ($changes['editor'] && app(\App\Services\ProjectWorkspace::class)->supports($website))
                 <a class="app-tab" href="{{ route('websites.vscode', $website) }}" target="_blank" rel="noopener" title="VS Code with the AI chat, terminal and Git. Commit and push to deploy; it stops by itself after 30 minutes idle.">
                     <x-menu-icon name="files" class="size-3.5 opacity-70" />
                     Code editor
@@ -113,7 +131,7 @@
                 $previewMode = $previews->mode($website);
                 $canSubdomain = $previews->canUseSubdomain($website);
             @endphp
-            @if ($previewUrl || $website->domain || $website->http_port)
+            @if ($full && ($previewUrl || $website->domain || $website->http_port))
                 <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
                     <button class="app-tab" type="button" @click="open = !open" :aria-expanded="open" aria-haspopup="menu" title="Preview through the panel's address">
                         <span class="preview-dot {{ $previewUrl ? 'is-on' : '' }}"></span>
@@ -194,6 +212,7 @@
             @endif
 
             {{-- Deploy --}}
+            @if ($changes['deployments'])
             <div class="split-action" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
                 <button class="btn btn-primary" type="button" wire:click="deploy" @disabled($deploying) title="{{ $deploying ? 'A deploy is already running' : 'Deploy the latest commit' }}">
                     @if ($deploying)
@@ -230,6 +249,7 @@
                     </button>
                 </div>
             </div>
+            @endif
         </div>
     </div>
 
@@ -274,7 +294,17 @@
         </aside>
 
         <div class="flex min-w-0 flex-col gap-6">
+            @if ($tabs->isEmpty())
+                <x-callout type="info" title="No sections to show">Your access includes this website, but none of its sections. Ask the owner of the panel.</x-callout>
+            @elseif ($readOnlyTabs->isNotEmpty())
+                <p class="flex items-center gap-2 text-[13px] text-muted" x-show="@js($readOnlyTabs).includes(tab)" x-cloak>
+                    <x-menu-icon name="eye" class="size-4" /> You can look at this section, not change it.
+                </p>
+            @endif
+
             {{-- General --}}
+            @if ($sees['general'])
+            <fieldset class="contents" @disabled(! $changes['general'])>
             <x-layer-card title="General" helper="Name, address, and where the code comes from." x-show="tab === 'general'" x-cloak>
                 <x-slot:actions>
                     <button class="btn btn-primary" type="submit" form="website-general">Save</button>
@@ -320,12 +350,12 @@
                     </label>
                     <label class="field md:col-span-2">
                         <span>Git repository</span>
-                        <input class="input font-mono" wire:model="repository" placeholder="https://github.com/org/repo.git">
+                        <input class="input font-mono" wire:model="repository" @disabled(! $full) placeholder="https://github.com/org/repo.git">
                         @error('repository') <small class="error">{{ $message }}</small> @enderror
                     </label>
                     <label class="field">
                         <span>GitHub App</span>
-                        <select class="select" wire:model="github_app_id">
+                        <select class="select" wire:model="github_app_id" @disabled(! $full)>
                             <option value="">Personal access token or public repository</option>
                             @foreach ($sources as $source)
                                 <option value="{{ $source->id }}">{{ $source->name }}</option>
@@ -335,7 +365,7 @@
                     </label>
                     <label class="field">
                         <span>Cloudflare tunnel</span>
-                        <select class="select" wire:model="cloudflare_tunnel_id">
+                        <select class="select" wire:model="cloudflare_tunnel_id" @disabled(! $full)>
                             <option value="">None</option>
                             @foreach ($tunnels as $tunnel)
                                 <option value="{{ $tunnel->id }}">{{ $tunnel->name }}</option>
@@ -351,8 +381,10 @@
                     </label>
                 </form>
             </x-layer-card>
+            </fieldset>
+            @endif
 
-            @if ($website->isPhp() || $website->isNode())
+            @if ($full && ($website->isPhp() || $website->isNode()))
                 @php
                     $dbEngine = $website->db_engine ?: \App\Support\DatabaseEngines::MYSQL;
                 @endphp
@@ -401,9 +433,12 @@
             @endif
 
             {{-- Environment --}}
+            @if ($sees['environment'])
             <x-layer-card title="Environment" helper="{{ $website->isStatic() ? 'Written to the site\'s .env file. Build tools read it while the site builds.' : 'Written to the site\'s .env file on save.' }}" flush x-show="tab === 'environment'" x-cloak>
                 <x-slot:actions>
-                    <button class="btn btn-primary" type="submit" form="website-environment">Save</button>
+                    @if ($changes['environment'])
+                        <button class="btn btn-primary" type="submit" form="website-environment">Save</button>
+                    @endif
                 </x-slot:actions>
                 @if (! $envUnlocked)
                     <div class="env-locked">
@@ -413,12 +448,15 @@
                     </div>
                 @endif
                 <form id="website-environment" wire:submit="saveEnvironment" @if (! $envUnlocked) hidden @endif>
-                    <textarea class="textarea textarea-flush" wire:model="env_content" spellcheck="false" aria-label=".env contents"></textarea>
+                    <textarea class="textarea textarea-flush" wire:model="env_content" @readonly(! $changes['environment']) spellcheck="false" aria-label=".env contents"></textarea>
                     @error('env_content') <p class="error px-4 pb-3">{{ $message }}</p> @enderror
                 </form>
             </x-layer-card>
+            @endif
 
             {{-- Runtime --}}
+            @if ($sees['runtime'])
+            <fieldset class="contents" @disabled(! $changes['runtime'])>
             <x-layer-card title="Runtime" helper="{{ $website->isPhp() ? 'PHP version, web root, and Reverb websockets.' : ($website->isNode() ? 'Node.js version, port, and the install, build, and start commands.' : ($website->usesNode() ? 'Node.js version and how the site is built and which folder is served.' : 'Which folder nginx serves.')) }}" x-show="tab === 'runtime'" x-cloak>
                 <x-slot:actions>
                     <button class="btn" type="button" wire:click="regenerate" wire:confirm="Replace nginx{{ $website->hasProcessFile() ? ' and the process file' : '' }} with the template?">Regenerate files</button>
@@ -531,14 +569,18 @@
                     @endif
                 </form>
             </x-layer-card>
+            </fieldset>
+            @endif
 
             {{-- Nginx --}}
-            @if ($website->isPhp())
+            @if ($website->isPhp() && $sees['php'])
                 <section x-show="tab === 'php'" x-cloak>
                     <livewire:websites.php-config lazy :website="$website" :key="'site-php-'.$website->id" />
                 </section>
             @endif
 
+            @if ($sees['nginx'])
+            <fieldset class="contents" @disabled(! $changes['nginx'])>
             <x-layer-card title="Nginx" helper="The site file. Saving tests and reloads nginx." flush x-show="tab === 'nginx'" x-cloak>
                 <x-slot:actions>
                     <button class="btn btn-primary" type="submit" form="website-nginx">Save and apply</button>
@@ -548,8 +590,12 @@
                     @error('nginx_config') <p class="error px-4 pb-3">{{ $message }}</p> @enderror
                 </form>
             </x-layer-card>
+            </fieldset>
+            @endif
 
             {{-- Redirects --}}
+            @if ($sees['redirects'])
+            <fieldset class="contents" @disabled(! $changes['redirects'])>
             <form x-show="tab === 'redirects'" x-cloak wire:submit="saveRedirects">
                 <x-layer-card title="Redirects" helper="Send a domain, or a page, somewhere else. Saving rewrites nginx and adds redirecting domains to the tunnel and DNS.">
                     <x-slot:actions>
@@ -595,8 +641,12 @@
                     </div>
                 </x-layer-card>
             </form>
+            </fieldset>
+            @endif
 
             {{-- Security --}}
+            @if ($sees['security'])
+            <fieldset class="contents" @disabled(! $changes['security'])>
             <form class="flex flex-col gap-6" wire:submit="saveSecurity" x-show="tab === 'security'" x-cloak>
                 @error('security') <div class="callout"><x-menu-icon name="danger" class="size-4 shrink-0 text-warning" /><p class="min-w-0 flex-1">{{ $message }}</p></div> @enderror
 
@@ -683,8 +733,12 @@
                     </label>
                 </x-layer-card>
             </form>
+            </fieldset>
+            @endif
 
             {{-- Processes --}}
+            @if ($sees['processes'])
+            <fieldset class="contents" @disabled(! $changes['processes'])>
             <x-layer-card title="Processes" helper="{{ $website->isLaravel() ? 'Supervisor programs for queues and schedulers.' : 'The PM2 ecosystem file.' }}" flush x-show="tab === 'processes'" x-cloak>
                 <x-slot:actions>
                     <button class="btn btn-primary" type="submit" form="website-processes">Save and apply</button>
@@ -694,12 +748,15 @@
                     @error('process_config') <p class="error px-4 pb-3">{{ $message }}</p> @enderror
                 </form>
             </x-layer-card>
+            </fieldset>
+            @endif
 
             {{-- Deployments --}}
+            @if ($sees['deployments'])
             <div class="flex flex-col gap-6" x-show="tab === 'deployments'" x-cloak>
                 <x-layer-card title="Deployments" helper="{{ number_format($deployments->total()) }} {{ $deployments->total() === 1 ? 'build' : 'builds' }}, newest first, 20 per page. Click a row to read its log; Roll back puts an earlier deploy live again." flush>
                     <x-slot:actions>
-                        @if (count($selectedDeployments) > 0)
+                        @if ($changes['deployments'] && count($selectedDeployments) > 0)
                             <x-confirm-delete
                                 title="Delete selected deployments?"
                                 name="delete"
@@ -708,7 +765,9 @@
                                 :actions="['The selected deployment records will be permanently deleted.']"
                             />
                         @endif
-                        <button class="btn btn-primary" type="button" wire:click="deploy" @disabled($deploying)><x-menu-icon name="rocket" /> Deploy now</button>
+                        @if ($changes['deployments'])
+                            <button class="btn btn-primary" type="button" wire:click="deploy" @disabled($deploying)><x-menu-icon name="rocket" /> Deploy now</button>
+                        @endif
                     </x-slot:actions>
                     @error('deployments') <p class="error px-4 pt-3">{{ $message }}</p> @enderror
                     <div class="overflow-x-auto">
@@ -716,7 +775,7 @@
                             <thead>
                                 <tr>
                                     <th class="w-10">
-                                        <input type="checkbox" aria-label="Select all deployments" @checked($deployments->isNotEmpty() && count($selectedDeployments) === $deployments->count()) wire:click="toggleDeploymentSelection">
+                                        <input type="checkbox" aria-label="Select all deployments" @checked($deployments->isNotEmpty() && count($selectedDeployments) === $deployments->count()) wire:click="toggleDeploymentSelection" @disabled(! $changes['deployments'])>
                                     </th>
                                     <th class="max-sm:w-28">Status</th>
                                     <th>Commit</th>
@@ -734,7 +793,7 @@
                                         @class(['deploy-row', 'is-current' => $selectedDeployment?->id === $deployment->id])
                                         wire:click="$set('deploymentId', {{ $deployment->id }})"
                                     >
-                                        <td @click.stop><input type="checkbox" aria-label="Select deployment {{ $deployment->id }}" wire:model.live="selectedDeployments" value="{{ $deployment->id }}"></td>
+                                        <td @click.stop><input type="checkbox" aria-label="Select deployment {{ $deployment->id }}" wire:model.live="selectedDeployments" value="{{ $deployment->id }}" @disabled(! $changes['deployments'])></td>
                                         <td><x-status-badge :status="$deployment->status" /></td>
                                         <td class="max-w-[26rem]">
                                             <div class="flex min-w-0 items-center gap-2">
@@ -760,10 +819,10 @@
                                         <td class="whitespace-nowrap text-muted max-sm:hidden" title="@datetime($deployment->created_at)">@ago($deployment->created_at)</td>
                                         <td class="whitespace-nowrap text-right" @click.stop>
                                             <div class="row-actions justify-end">
-                                                @if ($deployment->snapshot_path)
+                                                @if ($deployment->snapshot_path && $sees['files'])
                                                     <button class="btn btn-sm" type="button" wire:click="downloadSnapshot({{ $deployment->id }})" title="Download the code this rollback replaced (.tar.gz)"><x-menu-icon name="download" class="size-4" /> Replaced code</button>
                                                 @endif
-                                                @if ($deployment->status === 'success' && $deployment->commit_sha && $deployment->id !== $liveId)
+                                                @if ($changes['deployments'] && $deployment->status === 'success' && $deployment->commit_sha && $deployment->id !== $liveId)
                                                     <button class="btn btn-sm" type="button" wire:click="rollBack({{ $deployment->id }})" @disabled($deploying)
                                                         wire:confirm="Roll back to {{ substr($deployment->commit_sha, 0, 7) }}? Its code goes live again (install, migrations and restart run as in a deploy). The code live now is saved first, so you can download it or roll forward to it later. The next push deploys the newest commit again.">
                                                         <x-menu-icon name="restore" class="size-4" /> Roll back to this
@@ -833,6 +892,7 @@
                     </section>
                 @endif
 
+                @if ($changes['deployments'])
                 <x-layer-card title="Continuous deployment" helper="Every push to {{ $website->branch }} on GitHub deploys this site.">
                     <x-slot:actions>
                         <label class="flex items-center gap-2 text-[13px] font-medium text-ink">
@@ -865,6 +925,7 @@
                         </x-callout>
                     @endif
 
+                    @if ($full)
                     <div @if ($viaApp) x-data="{ manual: false }" @endif>
                     @if ($viaApp)
                         <button class="mt-3 text-[12.5px] text-muted hover:text-ink" type="button" @click="manual = ! manual">
@@ -903,21 +964,29 @@
                     @endunless
                     </div>
                     </div>
+                    @endif
                 </x-layer-card>
+                @endif
             </div>
+            @endif
 
+            @if ($sees['monitoring'])
             <section x-show="tab === 'monitoring'" x-cloak>
                 <livewire:websites.monitoring :website="$website" :key="'site-monitoring-'.$website->id" />
             </section>
+            @endif
 
+            @if ($sees['logs'])
             <section x-show="tab === 'logs'" x-cloak>
                 <livewire:websites.logs lazy :website="$website" :key="'site-logs-'.$website->id" />
             </section>
+            @endif
 
             {{-- GlitchTip: where this website's error tracking stands, its errors, and how to send them --}}
+            @if ($sees['glitchtip'])
             <div class="flex flex-col gap-6" x-show="tab === 'glitchtip'" x-cloak>
                 <x-layer-card title="Status" helper="What is set up for this website's error tracking, and what is left.">
-                    @if ($errorTracking['connected'] || $errorTracking['canSetUp'])
+                    @if ($full && ($errorTracking['connected'] || $errorTracking['canSetUp']))
                         <x-slot:actions>
                             @if ($errorTracking['connected'])
                                 <a class="btn" href="{{ $errorTracking['url'] }}" target="_blank" rel="noopener"><x-menu-icon name="external" /> Open in GlitchTip</a>
@@ -975,7 +1044,7 @@
                                     <p class="text-[12.5px] text-muted">Installing GlitchTip for the whole server: PostgreSQL, GlitchTip, its Python packages, and its database. This takes a few minutes; you can leave this page.</p>
                                 </div>
                                 <button class="btn btn-primary" type="button" disabled><x-menu-icon name="bolt" /> Installing…</button>
-                            @else
+                            @elseif ($full)
                                 <button class="btn btn-primary" type="button" wire:click="enableErrorTracking" wire:loading.attr="disabled" wire:target="enableErrorTracking"><x-menu-icon name="bolt" /> Turn on error tracking</button>
                                 <p class="text-[12.5px] text-muted">Installs GlitchTip for the whole server in a few minutes, at {{ rtrim((string) config('app.url'), '/') }}/glitchtip.</p>
                             @endif
@@ -985,7 +1054,7 @@
                     <x-layer-card title="Error tracking" helper="Error tracking is on for this server. Connect this website to give it a project and its key.">
                         <div class="errors-intro">
                             <p class="text-[13.5px]">The key goes into this website's .env{{ $errorTracking['keys'] ? ' as '.implode(' and ', $errorTracking['keys']) : '' }}, where the Sentry SDK reads it. Then add the SDK with the steps that show here.</p>
-                            <button class="btn btn-primary" type="button" wire:click="connectErrorTracking" wire:loading.attr="disabled"><x-menu-icon name="bolt" /> Connect {{ $website->name }}</button>
+                            <button class="btn btn-primary" type="button" wire:click="connectErrorTracking" wire:loading.attr="disabled" @disabled(! $changes['glitchtip'])><x-menu-icon name="bolt" /> Connect {{ $website->name }}</button>
                         </div>
                     </x-layer-card>
 
@@ -1033,7 +1102,7 @@
                     @endif
                 @endif
 
-                @if ($errorTracking['installed'])
+                @if ($full && $errorTracking['installed'])
                     <x-layer-card title="Turn off error tracking" helper="For the whole server, not only this website.">
                         <div class="flex flex-wrap items-center justify-between gap-4">
                             <p class="min-w-0 flex-1 text-[13px] text-muted">Removes GlitchTip from this server with every error it kept, and takes the key out of each website's .env. The Sentry SDK stays in the code and sends nothing without a key. You can turn error tracking on again later; it starts empty.</p>
@@ -1048,20 +1117,28 @@
                     </x-layer-card>
                 @endif
             </div>
+            @endif
 
+            @if ($sees['health'])
             <section x-show="tab === 'health'" x-cloak>
                 <livewire:websites.health :website="$website" :key="'site-health-'.$website->id" />
             </section>
+            @endif
 
+            @if ($sees['terminal'])
             <section x-show="tab === 'terminal'" x-cloak>
                 <livewire:websites.terminal lazy :website="$website" :key="'site-terminal-'.$website->id" />
             </section>
+            @endif
 
+            @if ($sees['files'])
             <section x-show="tab === 'files'" x-cloak>
                 <livewire:websites.files lazy :website="$website" :key="'site-files-'.$website->id" />
             </section>
+            @endif
 
             {{-- Danger zone --}}
+            @if ($sees['danger'])
             <x-layer-card title="Danger zone" helper="Turning off can be undone; deleting cannot." x-show="tab === 'danger'" x-cloak>
                 <div class="flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4 mb-4">
                     <div class="min-w-0">
@@ -1093,8 +1170,10 @@
                     />
                 </div>
             </x-layer-card>
+            @endif
         </div>
     </div>
+    @if ($full)
     <x-modal-frame open="$wire.installEngine !== ''" close="$wire.set('installEngine', '')">
         @php
             $installLabel = $installEngine !== '' ? \App\Support\DatabaseEngines::label($installEngine) : '';
@@ -1121,4 +1200,5 @@
             </div>
         </div>
     </x-modal-frame>
+    @endif
 </div>

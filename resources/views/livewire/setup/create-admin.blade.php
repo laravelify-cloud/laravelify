@@ -38,7 +38,7 @@
 
             <div>
                 <h2 class="guest-title">Create the superadmin</h2>
-                <p class="mt-1.5 text-muted">This panel has a single account. Choose the details you will sign in with.</p>
+                <p class="mt-1.5 text-muted">This account owns the panel. Choose the details you will sign in with; you can invite others later.</p>
             </div>
 
             <div class="flex flex-col gap-4">

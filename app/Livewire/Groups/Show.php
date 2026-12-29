@@ -79,7 +79,7 @@ class Show extends PanelComponent
      */
     private function groupedWebsites(): Collection
     {
-        $websites = $this->group->websites()->with('latestDeployment:id,website_id,status')->orderBy('name')->get();
+        $websites = $this->group->websites()->visibleTo(auth()->user())->with('latestDeployment:id,website_id,status')->orderBy('name')->get();
         $children = $websites->whereNotNull('parent_id')->groupBy('parent_id');
         $ids = $websites->pluck('id')->flip();
 
@@ -94,6 +94,7 @@ class Show extends PanelComponent
         $tasks = $this->switchTasks();
 
         return view('livewire.groups.show', [
+            'full' => auth()->user()->hasFullAccess(),
             'tasks' => $tasks,
             'tasksActive' => $tasks->contains(fn ($task) => $task->isActive()),
             'switching' => $this->switchingWebsiteIds($tasks),

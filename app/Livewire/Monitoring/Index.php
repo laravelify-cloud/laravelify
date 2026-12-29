@@ -24,15 +24,24 @@ class Index extends PanelComponent
             $this->tab = 'overview';
         }
 
-        $websites = Website::query()->with('group')->orderBy('name')->get();
+        $user = auth()->user();
+
+        // The other tabs show GlitchTip's data of every website; a member's websites have their own.
+        if (! $user->hasFullAccess()) {
+            $this->tab = 'overview';
+        }
+
+        $websites = Website::query()->visibleTo($user, 'monitoring')->with('group')->orderBy('name')->get();
         $overview = $metrics->overview($websites);
         $openIssues = SiteIssue::query()
+            ->whereIn('website_id', $websites->modelKeys())
             ->where('status', 'open')
             ->selectRaw('website_id, count(*) as total')
             ->groupBy('website_id')
             ->pluck('total', 'website_id');
 
         return view('livewire.monitoring.index', [
+            'full' => $user->hasFullAccess(),
             'websites' => $websites,
             'overview' => $overview,
             'openIssues' => $openIssues,

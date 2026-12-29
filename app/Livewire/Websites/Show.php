@@ -5,7 +5,6 @@ namespace App\Livewire\Websites;
 use App\Livewire\Concerns\FollowsTasks;
 use App\Livewire\PanelComponent;
 use App\Models\CloudflareTunnel;
-use App\Models\Deployment;
 use App\Models\GithubApp;
 use App\Models\PanelTask;
 use App\Models\Website;
@@ -24,6 +23,7 @@ use App\Services\SiteUser;
 use App\Services\WebsiteDomains;
 use App\Services\WebsiteRedirects;
 use App\Services\WebsiteSwitch;
+use App\Support\AccessRules;
 use App\Support\BuildOutput;
 use App\Support\DatabaseEngines;
 use App\Support\EnvFile;
@@ -134,6 +134,13 @@ class Show extends PanelComponent
 
     public function saveGeneral(WebsiteDomains $domains): void
     {
+        // Where the code comes from and the tunnel can reach the owner's other projects.
+        if (! auth()->user()->hasFullAccess()) {
+            $this->repository = (string) $this->website->repository;
+            $this->github_app_id = (string) $this->website->github_app_id;
+            $this->cloudflare_tunnel_id = (string) $this->website->cloudflare_tunnel_id;
+        }
+
         $this->validate([
             'name' => ['required', 'string', 'max:80'],
             'http_port' => $this->http_port === ''
@@ -550,7 +557,9 @@ class Show extends PanelComponent
     #[On('blocked-ips-changed')]
     public function syncBlockedIps(string $ips): void
     {
-        $this->blocked_ips = $ips;
+        if (auth()->user()->canSee($this->website, 'security')) {
+            $this->blocked_ips = $ips;
+        }
     }
 
     /**
@@ -796,20 +805,28 @@ class Show extends PanelComponent
 
     public function render()
     {
+        $user = auth()->user();
+        $full = $user->hasFullAccess();
+        $sections = collect(AccessRules::SECTIONS)->keys();
+
         return view('livewire.websites.show', [
+            'full' => $full,
+            // What this account may open and change here: section => true or false.
+            'sees' => $sections->mapWithKeys(fn (string $section): array => [$section => $user->canSee($this->website, $section)])->all(),
+            'changes' => $sections->mapWithKeys(fn (string $section): array => [$section => $user->canChange($this->website, $section)])->all(),
             'phpVersions' => config('laravelify.php_versions'),
             'nodeVersions' => config('laravelify.node_versions'),
-            'tunnels' => CloudflareTunnel::query()->orderBy('name')->get(),
-            'sources' => GithubApp::query()->orderBy('name')->get(),
+            'tunnels' => $full ? CloudflareTunnel::query()->orderBy('name')->get() : collect(),
+            'sources' => $full ? GithubApp::query()->orderBy('name')->get() : collect(),
             'deployments' => $deployments = $this->website->deployments()->paginate(self::DEPLOYMENTS_PER_PAGE, pageName: 'deploys'),
             'latestDeployment' => $this->website->deployments()->first(),
             'deploying' => $this->website->deployments()->whereIn('status', ['queued', 'running'])->exists(),
             'selectedDeployment' => $this->deploymentId
-                ? Deployment::query()->find($this->deploymentId)
+                ? $this->website->deployments()->find($this->deploymentId)
                 : $this->website->deployments()->first(),
             'webhookUrl' => url('/hooks/github/'.$this->website->slug),
             'deployApp' => $this->website->githubApp,
-            'errorTracking' => $this->errorTracking(),
+            'errorTracking' => $user->canSee($this->website, 'glitchtip') ? $this->errorTracking() : null,
         ])->layout('layouts.app', ['mobile' => true])->title($this->website->name);
     }
 
@@ -910,7 +927,7 @@ class Show extends PanelComponent
             'issues' => $issues,
             'problem' => $problem,
             'url' => $connected ? $glitchtip->projectUrl($this->website) : $glitchtip->open(),
-            'login' => $glitchtip->login(),
+            'login' => auth()->user()->hasFullAccess() ? $glitchtip->login() : ['email' => null, 'password' => null],
         ];
     }
 
@@ -952,5 +969,29 @@ class Show extends PanelComponent
         $this->basic_auth_except = (string) ($this->website->basic_auth_except ?? '');
         $this->blocked_ips = (string) ($this->website->blocked_ips ?? '');
         $this->basic_auth_password = '';
+        $this->hideUngranted();
+    }
+
+    /**
+     * Everything above is sent to the browser: leave out what this account may not open.
+     */
+    private function hideUngranted(): void
+    {
+        $user = auth()->user();
+        $fields = [
+            'general' => ['name', 'domain', 'aliases_text', 'http_port', 'repository', 'branch', 'cloudflare_tunnel_id', 'github_app_id'],
+            'environment' => ['env_content', 'envUnlocked'],
+            'runtime' => ['install_command', 'build_command', 'start_command', 'public_dir'],
+            'nginx' => ['nginx_config'],
+            'processes' => ['process_config'],
+            'security' => ['basic_auth_user', 'basic_auth_except', 'blocked_ips'],
+            'redirects' => ['redirect_rows'],
+        ];
+
+        foreach ($fields as $section => $names) {
+            if (! $user->canSee($this->website, $section)) {
+                $this->reset($names);
+            }
+        }
     }
 }

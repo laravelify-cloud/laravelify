@@ -7,6 +7,7 @@ use App\Services\PortAllocator;
 use App\Support\ServerAddress;
 use App\Support\SiteTypes;
 use Database\Factories\WebsiteFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -126,6 +127,23 @@ class Website extends Model
             'monitor_error_threshold' => 'integer',
             'auto_block_after' => 'integer',
         ];
+    }
+
+    /**
+     * Only the websites an account may see (and one section of them, when given).
+     *
+     * @param  Builder<Website>  $query
+     */
+    public function scopeVisibleTo(Builder $query, ?User $user, ?string $section = null): void
+    {
+        if ($user?->hasFullAccess()) {
+            return;
+        }
+
+        $ids = $user === null ? [] : self::query()->get(['id', 'parent_id', 'group_id'])
+            ->filter(fn (Website $website): bool => $user->canSee($website, $section))->modelKeys();
+
+        $query->whereKey($ids);
     }
 
     public function getRouteKeyName(): string

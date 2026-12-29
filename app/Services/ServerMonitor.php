@@ -78,8 +78,8 @@ class ServerMonitor
             $report[] = $this->transition(
                 'site:'.$website->id,
                 $error === null,
-                fn (array $state) => $this->telegram->notify('site_down', $this->siteDown($website, (string) $error), $this->websiteButtons($website, ['health', 'logs'])),
-                fn (array $state) => $this->telegram->notify('site_up', $this->siteUp($website, (int) ($state['since'] ?? time()), (string) $ok), $this->websiteButtons($website, ['open', 'health'])),
+                fn (array $state) => $this->telegram->notify('site_down', $this->siteDown($website, (string) $error), $this->websiteButtons($website, ['health', 'logs']), $website),
+                fn (array $state) => $this->telegram->notify('site_up', $this->siteUp($website, (int) ($state['since'] ?? time()), (string) $ok), $this->websiteButtons($website, ['open', 'health']), $website),
             ) ?? $website->name.': '.($error ?? 'up');
         }
 
@@ -120,8 +120,8 @@ class ServerMonitor
                 $report[] = $this->transition(
                     'process:'.$manager.':'.$name,
                     $healthy,
-                    fn () => $this->telegram->notify('process_crashed', $this->processCrashed($website, $manager, $name, $detail), $this->websiteButtons($website, ['health', $manager === 'pm2' ? 'log:pm2' : 'log:program:'.$name])),
-                    fn () => $this->telegram->notify('process_recovered', $this->processRecovered($website, $name), $this->websiteButtons($website, ['health'])),
+                    fn () => $this->telegram->notify('process_crashed', $this->processCrashed($website, $manager, $name, $detail), $this->websiteButtons($website, ['health', $manager === 'pm2' ? 'log:pm2' : 'log:program:'.$name]), $website),
+                    fn () => $this->telegram->notify('process_recovered', $this->processRecovered($website, $name), $this->websiteButtons($website, ['health']), $website),
                 ) ?? $name.': '.$state;
             }
         }

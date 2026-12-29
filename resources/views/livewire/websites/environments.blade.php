@@ -19,7 +19,9 @@
                 @endif
             </a>
         @endforeach
+        @if (auth()->user()->hasFullAccess())
         <button type="button" class="env-tab env-add" wire:click="$set('dialog', true)" title="Add environment"><span>+</span> Add</button>
+        @endif
     </div>
 
     @if ($dialog)

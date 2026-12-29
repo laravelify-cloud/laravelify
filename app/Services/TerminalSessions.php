@@ -38,7 +38,7 @@ class TerminalSessions
         $rows = max(5, min($rows, 200));
         $argv = $this->commands->interactiveArguments($website, $directory, $this->prepared($command, $columns, $rows), $shell);
 
-        return $this->launch($argv, $command, $userId, $shell);
+        return $this->launch($argv, $command, $userId, $shell, $website?->id);
     }
 
     /**
@@ -58,13 +58,13 @@ class TerminalSessions
     /**
      * @param  list<string>  $argv
      */
-    private function launch(array $argv, string $command, int|string|null $userId, bool $shell = false): string
+    private function launch(array $argv, string $command, int|string|null $userId, bool $shell = false, ?int $websiteId = null): string
     {
         $id = Str::random(32);
         $folder = $this->folder($id);
 
         File::ensureDirectoryExists($folder, 0700);
-        File::put($folder.'/meta.json', (string) json_encode(['argv' => $argv, 'user' => $userId, 'command' => $command, 'started' => time(), 'shell' => $shell]));
+        File::put($folder.'/meta.json', (string) json_encode(['argv' => $argv, 'user' => $userId, 'website' => $websiteId, 'command' => $command, 'started' => time(), 'shell' => $shell]));
         File::put($folder.'/out', '');
         File::put($folder.'/in', '');
 
@@ -122,6 +122,18 @@ class TerminalSessions
         File::put($this->folder($id).'/stop', '1');
 
         return true;
+    }
+
+    /** The website a session was started in, or null for one of the whole server. */
+    public function websiteId(string $id): ?int
+    {
+        if (preg_match(self::ID_PATTERN, $id) !== 1 || ! is_file($this->folder($id).'/meta.json')) {
+            return null;
+        }
+
+        $website = json_decode((string) File::get($this->folder($id).'/meta.json'), true)['website'] ?? null;
+
+        return is_int($website) ? $website : null;
     }
 
     /**

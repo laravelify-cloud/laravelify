@@ -21,7 +21,7 @@
             <h2 class="dash-title">{{ auth()->user()->name }}</h2>
             <p class="page-summary">
                 @if ($websiteCount === 0)
-                    Your panel is ready. Follow the steps below to put your first website online.
+                    {{ $full ? 'Your panel is ready. Follow the steps below to put your first website online.' : 'Your access has no websites yet. Ask the owner of the panel.' }}
                 @else
                     {{ $liveWebsiteCount }} of {{ $websiteCount }} {{ Str::plural('website', $websiteCount) }} turned on across {{ $groupCount }} {{ Str::plural('group', $groupCount) }}.
                 @endif
@@ -29,7 +29,9 @@
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
             <a class="btn" href="{{ route('deployments.index') }}" wire:navigate><x-menu-icon name="deployments" /> Deployments</a>
-            <a class="btn btn-primary" href="{{ route('groups.create') }}" wire:navigate><x-menu-icon name="plus" /> New group</a>
+            @if ($full)
+                <a class="btn btn-primary" href="{{ route('groups.create') }}" wire:navigate><x-menu-icon name="plus" /> New group</a>
+            @endif
         </div>
     </section>
 
@@ -102,6 +104,7 @@
             </div>
             <x-menu-icon name="arrow-up-right" class="stat-go" />
         </a>
+        @if ($full)
         <a href="{{ route('tunnels.index') }}" class="card stat-card" wire:navigate>
             <span class="stat-icon"><x-menu-icon name="tunnels" /></span>
             <div class="min-w-0 flex-1">
@@ -111,6 +114,7 @@
             </div>
             <x-menu-icon name="arrow-up-right" class="stat-go" />
         </a>
+        @endif
     </div>
 
     <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
@@ -123,9 +127,11 @@
                     <span class="empty-state-icon"><x-menu-icon name="rocket" /></span>
                     <p class="empty-state-title">No deployments yet</p>
                     <p class="empty-state-text">Create a group, add a website, then deploy it. Every build shows up here with its status.</p>
+                    @if ($full)
                     <a class="btn btn-primary mt-2" href="{{ $groupCount > 0 ? route('groups.index') : route('groups.create') }}" wire:navigate>
                         <x-menu-icon name="plus" /> {{ $groupCount > 0 ? 'Open groups' : 'Create a group' }}
                     </a>
+                    @endif
                 </div>
             @else
                 <div class="overflow-x-auto">
@@ -167,6 +173,7 @@
         </x-layer-card>
 
         <div class="flex flex-col gap-5">
+            @if (auth()->user()->canSeeServer())
             <x-layer-card title="Server" helper="{{ $server ? 'Last sample '.$server->at->diffForHumans() : 'Live usage of this machine.' }}">
                 <x-slot:actions>
                     <a class="icon-btn" href="{{ route('monitoring.server') }}" wire:navigate title="Server monitoring" aria-label="Server monitoring"><x-menu-icon name="arrow-up-right" class="size-4" /></a>
@@ -188,13 +195,14 @@
                     </div>
                 @endif
             </x-layer-card>
+            @endif
 
             <section class="quick-tools" aria-label="Tools">
                 @foreach ([
                     ['route' => 'files.index', 'icon' => 'files', 'label' => 'Files'],
                     ['route' => 'terminal.index', 'icon' => 'terminal', 'label' => 'Terminal'],
                     ['route' => 'database.index', 'icon' => 'database', 'label' => 'Database'],
-                    ['route' => 'backups.databases', 'icon' => 'backup', 'label' => 'Backups'],
+                    ['route' => $full ? 'backups.databases' : 'account.profile', 'icon' => $full ? 'backup' : 'settings', 'label' => $full ? 'Backups' : 'My account'],
                 ] as $tool)
                     <a class="quick-tool" href="{{ route($tool['route']) }}" wire:navigate>
                         <x-menu-icon name="{{ $tool['icon'] }}" />

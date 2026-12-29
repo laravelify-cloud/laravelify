@@ -2,7 +2,11 @@
 <div
     class="cmdk-root"
     x-data="commandPalette(@js([
-        ['label' => 'New group', 'hint' => 'Create a group for a product or client', 'icon' => 'plus', 'href' => route('groups.create')],
+        ...(auth()->user()->hasFullAccess() ? [
+            ['label' => 'New group', 'hint' => 'Create a group for a product or client', 'icon' => 'plus', 'href' => route('groups.create')],
+            ['label' => 'Invite someone', 'hint' => 'Give access to websites or groups', 'icon' => 'plus', 'href' => route('security.users')],
+        ] : []),
+        ['label' => 'My account', 'hint' => 'Name, email and your own Telegram', 'icon' => 'shield', 'href' => route('account.profile')],
         ['label' => 'Account security', 'hint' => 'Password and two-factor', 'icon' => 'shield', 'href' => route('account.security')],
     ]))"
     x-cloak

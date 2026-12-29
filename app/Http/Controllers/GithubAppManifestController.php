@@ -92,6 +92,8 @@ class GithubAppManifestController extends Controller
             return redirect()->guest(route('login'));
         }
 
+        abort_unless($user->hasFullAccess(), 403);
+
         return null;
     }
 }

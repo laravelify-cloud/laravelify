@@ -24,7 +24,7 @@ class HeartbeatMonitor
 
         if ($wasLate) {
             $this->telegram->notify('heartbeat_missed', '✅ Laravelify: <b>'.Telegram::escape($heartbeat->name).'</b> on <b>'.Telegram::escape($heartbeat->website->name).'</b> reported again'."\n\n"
-                .'It was silent for '.$lateSince->diffForHumans(now(), syntax: true).'.', $this->buttons($heartbeat));
+                .'It was silent for '.$lateSince->diffForHumans(now(), syntax: true).'.', $this->buttons($heartbeat), $heartbeat->website);
         }
     }
 
@@ -50,7 +50,7 @@ class HeartbeatMonitor
                 .'• Last ping: '.($heartbeat->last_ping_at ? app(DisplayTime::class)->datetime($heartbeat->last_ping_at) : 'never')."\n\n"
                 .'The cron job or scheduled task may have stopped.';
 
-            $this->telegram->notify('heartbeat_missed', $html, $this->buttons($heartbeat));
+            $this->telegram->notify('heartbeat_missed', $html, $this->buttons($heartbeat), $heartbeat->website);
             $report[] = $heartbeat->website->name.': heartbeat "'.$heartbeat->name.'" missed, alerted';
         }
 

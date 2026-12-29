@@ -3,7 +3,11 @@
 namespace App\Services;
 
 use App\Models\Setting;
+use App\Models\TelegramChat;
+use App\Models\Website;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -88,6 +92,65 @@ class Telegram
         }
 
         return in_array($event, $this->chosenEvents(), true);
+    }
+
+    /** Whether a message about the whole server has a chat to go to. */
+    public function wanted(string $event): bool
+    {
+        return $this->enabled($event) || $this->chatsFor($event, null) !== [];
+    }
+
+    /** The bot is on and can write to more chats than the main one (Laravelify Cloud's bot cannot). */
+    public function canUseMoreChats(): bool
+    {
+        return Setting::getValue('telegram_enabled') === '1'
+            && filled(Setting::getValue('telegram_bot_token'))
+            && in_array((string) Setting::getValue('telegram_api_url'), ['', 'https://api.telegram.org'], true);
+    }
+
+    /**
+     * The added chats, and people's own Telegram, that get an event of a website (or of the server).
+     *
+     * @return list<TelegramChat>
+     */
+    private function chatsFor(string $event, ?Website $website): array
+    {
+        if (! $this->canUseMoreChats()) {
+            return [];
+        }
+
+        try {
+            return TelegramChat::query()->with('user')->where('enabled', true)->orderBy('id')->get()
+                ->filter(fn (TelegramChat $chat): bool => $chat->wants($event, $website))->values()->all();
+        } catch (Throwable) {
+            // While an update has not made the table yet.
+            return [];
+        }
+    }
+
+    /** The bot's @name, so people know whom to write first. Asked from Telegram once a day. */
+    public function botName(): ?string
+    {
+        $token = (string) Setting::getValue('telegram_bot_token');
+
+        if (! $this->canUseMoreChats()) {
+            return null;
+        }
+
+        $key = 'telegram:bot-name:'.sha1($token);
+        $name = Cache::get($key);
+
+        if ($name === null) {
+            try {
+                $name = (string) data_get($this->call($token, 'getMe', []), 'result.username', '');
+            } catch (Throwable) {
+                $name = '';
+            }
+
+            Cache::put($key, $name, $name === '' ? 600 : 86400);
+        }
+
+        return $name === '' ? null : $name;
     }
 
     /**
@@ -193,23 +256,51 @@ class Telegram
     }
 
     /**
-     * Send without ever throwing. Returns the error message, or null on success.
+     * Send without ever throwing, to the main chat and every added chat that wants this event of
+     * this website. Returns the first error message, or null on success.
      *
      * @param  list<array{text: string, url: string}>  $buttons
      */
-    public function notify(string $event, string $html, array $buttons = []): ?string
+    public function notify(string $event, string $html, array $buttons = [], ?Website $website = null): ?string
     {
-        if (! $this->enabled($event)) {
-            return null;
+        $sent = [];
+        $error = null;
+
+        if ($this->enabled($event)) {
+            $thread = $this->threadFor($event);
+            $sent[] = Setting::getValue('telegram_chat_id').':'.$thread;
+
+            try {
+                $this->send($html, null, null, $thread, $buttons);
+            } catch (Throwable $exception) {
+                $error = $exception->getMessage();
+            }
         }
 
-        try {
-            $this->send($html, null, null, $this->threadFor($event), $buttons);
+        foreach ($this->chatsFor($event, $website) as $chat) {
+            $key = $chat->chat_id.':'.$chat->thread_id;
 
-            return null;
-        } catch (Throwable $exception) {
-            return $exception->getMessage();
+            // The same chat added twice gets one message.
+            if (in_array($key, $sent, true)) {
+                continue;
+            }
+
+            $sent[] = $key;
+            $failed = null;
+
+            try {
+                $this->send($html, null, $chat->chat_id, (string) $chat->thread_id, $buttons);
+            } catch (Throwable $exception) {
+                $failed = Str::limit($exception->getMessage(), 200);
+                $error ??= $chat->name.': '.$failed;
+            }
+
+            if ($chat->last_error !== $failed) {
+                $chat->update(['last_error' => $failed]);
+            }
         }
+
+        return $error;
     }
 
     /**

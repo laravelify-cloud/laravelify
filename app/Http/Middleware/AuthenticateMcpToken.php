@@ -32,7 +32,7 @@ class AuthenticateMcpToken
 
         $token = McpToken::findByPlain((string) $request->bearerToken());
 
-        if ($token === null || $token->user === null || ! $token->user->hasConfirmedTwoFactor()) {
+        if ($token === null || $token->user === null || ! $token->user->hasConfirmedTwoFactor() || ! $token->user->hasFullAccess()) {
             RateLimiter::hit($limiter, 60);
 
             return $this->deny('Missing or wrong MCP token. Create one in the Laravelify panel under Settings → MCP.', 401);

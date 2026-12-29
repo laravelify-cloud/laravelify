@@ -9,6 +9,7 @@ use App\Models\EncryptedColumn;
 use App\Services\BackupManager;
 use App\Services\CryptoMethods;
 use App\Services\DatabaseBrowser;
+use App\Services\MemberGuard;
 use Livewire\Attributes\Renderless;
 use Livewire\Attributes\Url;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -220,7 +221,8 @@ class Table extends PanelComponent
      */
     private function filterMethodId(array $filter): int
     {
-        $chosen = (int) ($filter['crypto'] ?? 0);
+        // A method can belong to another website: members use only the column's own.
+        $chosen = auth()->user()->hasFullAccess() ? (int) ($filter['crypto'] ?? 0) : 0;
 
         if ($chosen !== 0) {
             return $chosen;
@@ -818,6 +820,13 @@ class Table extends PanelComponent
 
     public function render(DatabaseBrowser $browser)
     {
+        // SQL and its history reach past one database.
+        $full = auth()->user()->hasFullAccess();
+
+        if (! $full && ! in_array($this->tab, ['browse', 'structure'], true)) {
+            $this->tab = 'browse';
+        }
+
         $columns = [];
         $keys = [];
         $relations = ['out' => [], 'in' => []];
@@ -856,13 +865,15 @@ class Table extends PanelComponent
         }
 
         return view('livewire.database.table', [
+            'full' => $full,
+            'changeable' => MemberGuard::canChangeDatabase(auth()->user(), $this->database),
             'columns' => $columns,
             'keyColumns' => $keys,
             'relations' => $relations,
             'data' => $data,
             'error' => $error,
             'operators' => DatabaseBrowser::OPERATORS,
-            'cryptoMethods' => CryptoMethod::query()->orderBy('name')->get(['id', 'name', 'decrypt_code']),
+            'cryptoMethods' => $full ? CryptoMethod::query()->orderBy('name')->get(['id', 'name', 'decrypt_code']) : collect(),
             'encryptedColumns' => $this->encryptedColumns(),
         ])->layout('layouts.app')->title($this->database.'.'.$this->table);
     }

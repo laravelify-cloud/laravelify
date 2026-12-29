@@ -1,7 +1,7 @@
 <form class="flex flex-col gap-5" wire:submit="authenticate">
     <div>
         <h2 class="guest-title">Log in</h2>
-        <p class="mt-1.5 text-muted">Superadmin password and authenticator code.</p>
+        <p class="mt-1.5 text-muted">Your password and authenticator code.</p>
     </div>
 
     @if (session('status'))

@@ -1,5 +1,5 @@
 @php
-    $canChange = $keyColumns !== [];
+    $canChange = $keyColumns !== [] && $changeable;
     $keyOf = fn (array $row) => collect($keyColumns)->mapWithKeys(fn ($column) => [$column => $row[$column] ?? null])->all();
     $cell = function ($value) {
         if ($value === null) {
@@ -18,7 +18,7 @@
                 <a class="font-mono transition-colors hover:text-ink" href="{{ route('database.show', $database) }}" wire:navigate>{{ $database }}</a>
             </p>
             <h2 class="page-title mt-1 flex items-center gap-2 truncate font-mono"><x-menu-icon name="table" class="size-5 text-muted" /> {{ $table }}</h2>
-            <p class="page-summary">{{ number_format($data['total']) }} {{ $data['total'] === 1 ? 'row' : 'rows' }}{{ $search !== '' || $filters !== [] ? ' match' : '' }}{{ $canChange ? ' · key: '.implode(', ', $keyColumns) : ' · no primary or unique key, so rows are read-only here' }}</p>
+            <p class="page-summary">{{ number_format($data['total']) }} {{ $data['total'] === 1 ? 'row' : 'rows' }}{{ $search !== '' || $filters !== [] ? ' match' : '' }}{{ $canChange ? ' · key: '.implode(', ', $keyColumns) : ($changeable ? ' · no primary or unique key, so rows are read-only here' : ' · read-only') }}</p>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
             <button class="btn" type="button" wire:click="openExport"><x-menu-icon name="download" /> Export SQL</button>
@@ -33,8 +33,10 @@
     <div class="segmented self-start" role="tablist">
         <button type="button" wire:click="$set('tab', 'browse')" aria-pressed="{{ $tab === 'browse' ? 'true' : 'false' }}">Rows</button>
         <button type="button" wire:click="$set('tab', 'structure')" aria-pressed="{{ $tab === 'structure' ? 'true' : 'false' }}">Structure</button>
+        @if ($full)
         <button type="button" wire:click="$set('tab', 'sql')" aria-pressed="{{ $tab === 'sql' ? 'true' : 'false' }}">SQL</button>
         <button type="button" wire:click="$set('tab', 'history')" aria-pressed="{{ $tab === 'history' ? 'true' : 'false' }}">History</button>
+        @endif
     </div>
 
     @if ($error)

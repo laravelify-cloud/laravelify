@@ -132,7 +132,8 @@ class Environments extends PanelComponent
             'main' => $main,
             // Read from Cloudflare only while the dialog is open (and cached for two minutes).
             'zones' => $this->dialog ? $this->zones($domains) : [],
-            'family' => collect([$main])->merge($main->environments()->with('deployments')->get()),
+            'family' => collect([$main])->merge($main->environments()->with('deployments')->get())
+                ->filter(fn (Website $website): bool => auth()->user()->canSee($website))->values(),
         ]);
     }
 
