@@ -81,7 +81,7 @@
                 </label>
             </div>
             <div>
-                <button class="btn btn-sm" type="button" wire:click="detect" wire:loading.attr="disabled" wire:target="detect"><x-menu-icon name="search" /> Find chats</button>
+                <button class="btn btn-sm" type="button" wire:click="detect" wire:loading.attr="disabled" wire:target="detect"><x-menu-icon name="search" /> <span wire:loading.remove wire:target="detect">Find chats</span><span wire:loading wire:target="detect">Searching...</span></button>
                 @if ($detected !== [])
                     <div class="mt-2 overflow-hidden rounded-lg border border-line">
                         @foreach ($detected as $index => $found)
@@ -91,6 +91,9 @@
                             </div>
                         @endforeach
                     </div>
+                @endif
+                @if ($detectNote !== '')
+                    <p class="mt-2 text-[12.5px] text-muted" role="status">{{ $detectNote }}</p>
                 @endif
             </div>
             @include('livewire.partials.telegram-choice')

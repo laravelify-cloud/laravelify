@@ -4,6 +4,10 @@ All notable changes are listed here. Releases follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [0.3.0-beta.111] - 2026-12-29
+
+- **Fixed: Find chats for a chat with another bot.** It also finds the chat ID already typed in, clears the list when you switch bots, leaves out groups the bot was removed from, and says what to do when a chat is missing or another app uses the bot.
+
 ## [0.3.0-beta.110] - 2026-12-29
 
 - **Choose the databases and folders someone gets.** In Security → Users and invites, under Database pick databases by name, and under Files pick the folders of each website. Everything else stays closed, also for downloads and the trash.

@@ -337,10 +337,15 @@ class Telegram
      */
     public function recentChats(string $token): array
     {
-        $response = $this->call($token, 'getUpdates', ['limit' => 100, 'allowed_updates' => ['message', 'channel_post', 'my_chat_member']]);
+        // No allowed_updates: Telegram would remember it, also for another app that uses this bot.
+        $response = $this->call($token, 'getUpdates', ['limit' => 100]);
 
         if (! ($response['ok'] ?? false)) {
-            throw new RuntimeException('Telegram: '.($response['description'] ?? 'could not read updates.'));
+            $reason = (string) ($response['description'] ?? 'could not read updates.');
+
+            throw new RuntimeException(($response['error_code'] ?? null) === 409 || str_contains($reason, 'Conflict')
+                ? 'Another app already receives the messages of this bot, so its chats cannot be listed here. Type the chat ID yourself, or use a bot made only for the panel. Sending messages works either way.'
+                : 'Telegram: '.$reason);
         }
 
         $found = [];
@@ -353,9 +358,22 @@ class Telegram
                 continue;
             }
 
+            $moved = $message['migrate_to_chat_id'] ?? null;
+
+            // The bot was removed, or the group became a supergroup with another ID.
+            if ($moved !== null || in_array(data_get($update, 'my_chat_member.new_chat_member.status'), ['left', 'kicked'], true)) {
+                $found = array_filter($found, fn (array $seen): bool => $seen['chat_id'] !== (string) $chat['id']);
+
+                if ($moved === null) {
+                    continue;
+                }
+
+                $chat = [...$chat, 'id' => $moved, 'type' => 'supergroup'];
+            }
+
             $thread = isset($message['message_thread_id']) && ($message['is_topic_message'] ?? false) ? (string) $message['message_thread_id'] : '';
             $topic = (string) data_get($message, 'reply_to_message.forum_topic_created.name', data_get($message, 'forum_topic_created.name', ''));
-            $title = (string) ($chat['title'] ?? trim(($chat['first_name'] ?? '').' '.($chat['last_name'] ?? '')) ?: ($chat['username'] ?? 'Chat'));
+            $title = self::chatTitle($chat);
 
             $found[$chat['id'].':'.$thread] = [
                 'chat_id' => (string) $chat['id'],
@@ -366,6 +384,30 @@ class Telegram
         }
 
         return array_values($found);
+    }
+
+    /**
+     * One chat by its ID, or null when the bot is not in it. Works also when its messages cannot be read.
+     *
+     * @return array{chat_id: string, thread_id: string, title: string, type: string}|null
+     */
+    public function findChat(string $token, string $chatId): ?array
+    {
+        $chat = data_get($this->call($token, 'getChat', ['chat_id' => $chatId]), 'result');
+
+        if (! is_array($chat) || ! isset($chat['id'])) {
+            return null;
+        }
+
+        return ['chat_id' => (string) $chat['id'], 'thread_id' => '', 'title' => self::chatTitle($chat), 'type' => (string) ($chat['type'] ?? '')];
+    }
+
+    /**
+     * @param  array<string, mixed>  $chat
+     */
+    private static function chatTitle(array $chat): string
+    {
+        return (string) (($chat['title'] ?? trim(($chat['first_name'] ?? '').' '.($chat['last_name'] ?? ''))) ?: ($chat['username'] ?? 'Chat'));
     }
 
     public static function escape(?string $text): string

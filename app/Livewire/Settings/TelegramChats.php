@@ -47,6 +47,9 @@ class TelegramChats extends PanelComponent
     /** @var list<array{chat_id: string, thread_id: string, title: string, type: string}> */
     public array $detected = [];
 
+    /** What to do when a chat is not in the list. */
+    public string $detectNote = '';
+
     public function add(TelegramClient $telegram): void
     {
         $this->resetForm();
@@ -146,24 +149,53 @@ class TelegramChats extends PanelComponent
         $this->toast('Chat removed.');
     }
 
-    /** Chats the bot was written in recently, to pick an ID from. */
+    /** Another bot is in other chats. */
+    public function updatedOwnBot(): void
+    {
+        $this->reset('detected', 'detectNote');
+    }
+
+    /** Chats the bot was written in recently, and the one typed in, to pick an ID from. */
     public function detect(TelegramClient $telegram): void
     {
-        try {
-            $token = match (true) {
-                ! $this->ownBot => (string) Setting::getValue('telegram_bot_token'),
-                trim($this->botToken) !== '' => trim($this->botToken),
-                $this->editing !== null => (string) $this->chat($this->editing)->bot_token,
-                default => '',
-            };
-            $this->detected = $telegram->recentChats($token);
+        $this->reset('detected', 'detectNote');
+        $this->resetErrorBag('botToken');
+        $token = match (true) {
+            ! $this->ownBot => (string) Setting::getValue('telegram_bot_token'),
+            trim($this->botToken) !== '' => trim($this->botToken),
+            $this->editing !== null => (string) $this->chat($this->editing)->bot_token,
+            default => '',
+        };
 
-            if ($this->detected === []) {
-                $this->toast('No chats found. Send a message in the group, then try again.', 'warning');
+        if ($token === '') {
+            $this->ownBot
+                ? $this->addError('botToken', 'Paste the token of the bot first.')
+                : $this->detectNote = 'The main bot has no token yet. Add it above, or use another bot.';
+
+            return;
+        }
+
+        try {
+            $name = $telegram->nameOf($token);
+            $typed = trim($this->chatId);
+            $current = $typed !== '' ? $telegram->findChat($token, $typed) : null;
+
+            try {
+                $this->detected = $telegram->recentChats($token);
+            } catch (Throwable $exception) {
+                $this->detectNote = $exception->getMessage();
+            }
+
+            if ($current !== null && ! in_array($current['chat_id'], array_column($this->detected, 'chat_id'), true)) {
+                array_unshift($this->detected, $current);
+            }
+
+            if ($this->detectNote === '') {
+                $this->detectNote = ($this->detected === [] ? 'No chats found. ' : 'Chat missing? ')
+                    .'Add @'.$name.' to the group, send /start@'.$name.' there, and press Find chats again. Bots do not see normal group messages, and Telegram keeps new ones for 24 hours.';
             }
         } catch (Throwable $exception) {
-            $this->detected = [];
-            $this->toast($exception->getMessage(), 'error');
+            $this->detectNote = $exception->getMessage();
         }
     }
 
@@ -175,7 +207,7 @@ class TelegramChats extends PanelComponent
             $this->chatId = $found['chat_id'];
             $this->threadId = $found['thread_id'];
             $this->name = $this->name !== '' ? $this->name : mb_substr($found['title'], 0, 80);
-            $this->detected = [];
+            $this->reset('detected', 'detectNote');
         }
     }
 
@@ -201,7 +233,7 @@ class TelegramChats extends PanelComponent
 
     private function resetForm(): void
     {
-        $this->reset('editing', 'name', 'chatId', 'threadId', 'events', 'allWebsites', 'groupIds', 'websiteIds', 'detected', 'ownBot', 'botToken', 'hasBot', 'botName');
+        $this->reset('editing', 'name', 'chatId', 'threadId', 'events', 'allWebsites', 'groupIds', 'websiteIds', 'detected', 'detectNote', 'ownBot', 'botToken', 'hasBot', 'botName');
         $this->resetErrorBag();
     }
 

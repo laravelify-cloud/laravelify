@@ -135,6 +135,46 @@ class TelegramChatsTest extends TestCase
         $this->assertNull($chat->fresh()->bot_token);
     }
 
+    public function test_find_chats_uses_the_chats_own_bot_and_leaves_out_old_ones(): void
+    {
+        $own = '987654:ZYXWVUTSRQPONMLKJIHGFEDCBA';
+        $member = fn (int $id, string $title, string $status): array => ['my_chat_member' => ['chat' => ['id' => $id, 'title' => $title, 'type' => 'group'], 'new_chat_member' => ['status' => $status]]];
+        Http::swap(new Factory);
+        Http::fake([
+            '*/bot'.$own.'/getMe' => Http::response(['ok' => true, 'result' => ['username' => 'berberim_bot']]),
+            '*/bot'.$own.'/getChat' => Http::response(['ok' => true, 'result' => ['id' => -55, 'title' => 'Saved team', 'type' => 'group']]),
+            '*/bot'.$own.'/getUpdates' => Http::response(['ok' => true, 'result' => [
+                $member(-1, 'Left group', 'member'), $member(-1, 'Left group', 'left'),
+                $member(-2, 'Moved group', 'member'),
+                ['message' => ['chat' => ['id' => -2, 'title' => 'Moved group', 'type' => 'group'], 'migrate_to_chat_id' => -1002]],
+            ]]),
+            '*' => Http::response(['ok' => false, 'description' => 'Unauthorized']),
+        ]);
+        $this->actingAs(User::factory()->create(['two_factor_confirmed_at' => now()]));
+        $chat = TelegramChat::factory()->create(['chat_id' => '-55', 'bot_token' => $own]);
+
+        $page = Livewire::test(TelegramChats::class)->call('edit', $chat->id)->call('detect')->assertSee('/start@berberim_bot');
+        $this->assertSame(['-55', '-1002'], array_column($page->get('detected'), 'chat_id'));
+
+        $page->set('ownBot', false)->assertSet('detected', [])->assertSet('detectNote', '');
+    }
+
+    public function test_find_chats_explains_a_bot_that_another_app_uses(): void
+    {
+        Http::swap(new Factory);
+        Http::fake([
+            '*/getMe' => Http::response(['ok' => true, 'result' => ['username' => 'berberim_bot']]),
+            '*/getChat' => Http::response(['ok' => true, 'result' => ['id' => -55, 'title' => 'Saved team', 'type' => 'group']]),
+            '*/getUpdates' => Http::response(['ok' => false, 'error_code' => 409, 'description' => "Conflict: can't use getUpdates method while webhook is active"], 409),
+        ]);
+        $this->actingAs(User::factory()->create(['two_factor_confirmed_at' => now()]));
+
+        Livewire::test(TelegramChats::class)->call('add')
+            ->set('ownBot', true)->call('detect')->assertHasErrors('botToken')
+            ->set(['botToken' => '987654:ZYXWVUTSRQPONMLKJIHGFEDCBA', 'chatId' => '-55'])->call('detect')
+            ->assertHasNoErrors()->assertSee('Saved team')->assertSee('Another app already receives');
+    }
+
     public function test_the_owner_adds_a_chat_for_chosen_websites(): void
     {
         $this->actingAs(User::factory()->create([
