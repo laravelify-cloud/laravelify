@@ -242,11 +242,11 @@ class AccessGate
             return null;
         }
 
-        if (! $this->accepts($settings, (string) $username, (string) $password, $target === 'panel')) {
-            // Not a new wrong try: the last accepted answer (an old code the browser repeats after
+        if (! $this->accepts($settings, (string) $username, (string) $password, $target)) {
+            // Not a new wrong try: an answer accepted earlier (an old code the browser repeats after
             // the pass ran out), or the same wrong answer again within seconds (the browser loads
             // several files at once, and nginx asks again after its internal redirect).
-            $repeated = Cache::get('access-gate:last:'.$target.':'.$ip) === $answer
+            $repeated = Cache::has('access-gate:last:'.$target.':'.$ip.':'.$answer)
                 || ! Cache::add('access-gate:wrong:'.$target.':'.$ip.':'.$answer, true, 10);
 
             if (! $repeated) {
@@ -257,7 +257,7 @@ class AccessGate
         }
 
         RateLimiter::clear($limiter);
-        Cache::put('access-gate:last:'.$target.':'.$ip, $answer, now()->addHours($this->rememberHours($target) + 24));
+        Cache::put('access-gate:last:'.$target.':'.$ip.':'.$answer, true, now()->addHours($this->rememberHours($target) + 24));
 
         if (str_starts_with($target, 'site-')) {
             Cache::put('access-gate:pass:'.$target.':'.$ip.':'.$answer, true, now()->addHours($this->rememberHours($target)));
@@ -267,17 +267,19 @@ class AccessGate
     }
 
     /**
-     * The panel's own prompt takes the code of any of its accounts ($anyAccount); phpMyAdmin and
-     * websites only the owner's.
+     * The panel's own prompt takes the code of any of its accounts, a website's of everyone who may
+     * see it, and phpMyAdmin's only of accounts with full access.
      *
      * @param  array{enabled: bool, method: string, username: string, password_hash: string}  $settings
      */
-    public function accepts(array $settings, string $username, string $password, bool $anyAccount = false): bool
+    public function accepts(array $settings, string $username, string $password, string $target = 'phpmyadmin'): bool
     {
         if ($settings['method'] === self::METHOD_CODE) {
-
             foreach ([$username, $password] as $candidate) {
-                if (preg_match('/^\d{6}$/', trim($candidate)) === 1 && $this->codeAccepted(trim($candidate), $anyAccount)) {
+                // Authenticator apps show the code as "123 456".
+                $code = (string) preg_replace('/\s+/', '', $candidate);
+
+                if (preg_match('/^\d{6}$/', $code) === 1 && $this->codeAccepted($code, $target)) {
                     return true;
                 }
             }
@@ -299,21 +301,26 @@ class AccessGate
         }
 
         return Hash::check(substr($password, 0, -6), $settings['password_hash'])
-            && $this->codeAccepted(substr($password, -6), $anyAccount);
+            && $this->codeAccepted(substr($password, -6), $target);
     }
 
-    private function codeAccepted(string $code, bool $anyAccount): bool
+    private function codeAccepted(string $code, string $target): bool
     {
-        $users = $anyAccount
-            ? User::query()->whereNotNull('two_factor_confirmed_at')->orderBy('id')->get()
-            : collect([$this->admin()])->filter();
+        $website = preg_match('/^site-(\d+)$/', $target, $match) === 1 ? Website::query()->find((int) $match[1]) : null;
 
-        return $users->contains(fn (User $user): bool => $this->twoFactor->verify($user, $code));
+        return User::query()->whereNotNull('two_factor_secret')
+            // Someone who left before confirming two-factor has the key in their app already: the panel's
+            // prompt lets them back in to finish. The panel's own login still follows.
+            ->when($target !== 'panel', fn ($query) => $query->whereNotNull('two_factor_confirmed_at'))
+            ->orderBy('id')->get()
+            ->filter(fn (User $user): bool => $target === 'panel' || $user->hasFullAccess() || ($website !== null && $user->canSee($website)))
+            ->contains(fn (User $user): bool => $this->twoFactor->verify($user, $code));
     }
 
-    public function admin(): ?User
+    /** The right code was just entered on one of the panel's own pages: this browser need not be asked again. */
+    public function rememberPanel(): void
     {
-        return User::query()->whereNotNull('two_factor_confirmed_at')->where('role', '!=', User::MEMBER)->orderBy('id')->first();
+        session()->put(self::SESSION_KEY, now()->addHours($this->rememberHours())->getTimestamp());
     }
 
     private function hasPass(Request $request, string $target): bool

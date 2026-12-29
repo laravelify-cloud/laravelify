@@ -83,6 +83,7 @@
                             <span x-show="method === 'code'">Type your current 6-digit authenticator code in the <b>Username</b> box (or the Password box) and press Sign in.</span>
                             <span x-show="method === 'password'" x-cloak>Type the username and password you set here.</span>
                             <span x-show="method === 'password_code'" x-cloak>Type the username. In the password box, type the password and then your 6-digit code with no space, like <code>mypassword123456</code>.</span>
+                            <span x-show="method !== 'password'">{{ $target === 'panel' ? 'Everyone with an account uses the code of their own authenticator app, also people you invited.' : 'It takes the codes of accounts with full permission.' }}</span>
                             The browser then stays signed in for {{ $rememberHours }} {{ \Illuminate\Support\Str::plural('hour', $rememberHours) }}. Five wrong tries block that IP for 15 minutes.
                         </x-callout>
                     </div>

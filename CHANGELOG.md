@@ -4,6 +4,11 @@ All notable changes are listed here. Releases follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [0.3.0-beta.113] - 2026-12-29
+
+- **Fixed: invited people could be refused by the sign-in box (Security → Access).** Someone who left before confirming two-factor can come back and finish with the code of their app, a code typed as "123 456" works, and people on the same internet connection no longer count as each other's wrong tries.
+- **Websites behind the authenticator code** also take the codes of the people you gave the website to, and phpMyAdmin those of every account with full permission.
+
 ## [0.3.0-beta.112] - 2026-12-29
 
 - **Choose the websites of the main Telegram chat.** Settings → Telegram bot → Main chat: all websites, or only chosen groups and websites, like the other chats. Messages about the server still go to the main chat.

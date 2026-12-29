@@ -99,7 +99,7 @@ class Access extends PanelComponent
         $gate->saveRememberHours($this->rememberHours);
 
         // The panel itself keeps letting this browser in: the right code was just entered.
-        session()->put(AccessGate::SESSION_KEY, now()->addHours($gate->rememberHours())->getTimestamp());
+        $gate->rememberPanel();
 
         $phpMyAdminOn = (bool) $this->targets['phpmyadmin']['enabled'];
 

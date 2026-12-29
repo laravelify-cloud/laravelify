@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Security\Access;
+use App\Livewire\Setup\EnableTwoFactor;
 use App\Models\ServerService;
 use App\Models\User;
 use App\Models\Website;
@@ -78,6 +79,41 @@ class AccessGateTest extends TestCase
         $this->flushHeaders()->withSession([AccessGate::SESSION_KEY => now()->addHour()->getTimestamp()])->get('/login')->assertOk();
     }
 
+    public function test_invited_people_use_their_own_code(): void
+    {
+        $twoFactor = app(TwoFactor::class);
+        $site = Website::factory()->create(['basic_auth_enabled' => true, 'basic_auth_mode' => Website::BASIC_AUTH_CODE]);
+        $other = Website::factory()->create(['basic_auth_enabled' => true, 'basic_auth_mode' => Website::BASIC_AUTH_CODE]);
+        $friend = User::factory()->member(['websites' => [$site->id => 'read'], 'sections' => ['general' => 'read']])
+            ->create(['two_factor_secret' => $twoFactor->generateSecret(), 'two_factor_confirmed_at' => now()]);
+        $gate = app(AccessGate::class);
+        $code = $twoFactor->currentCode($friend);
+        $accepts = fn (string $target): bool => $gate->accepts(['enabled' => true, 'method' => AccessGate::METHOD_CODE, 'username' => '', 'password_hash' => ''], '', $code, $target);
+
+        $this->assertTrue($accepts('panel'));
+        $this->assertTrue($accepts('site-'.$site->id));
+        $this->assertFalse($accepts('site-'.$other->id), 'Not a website they were given.');
+        $this->assertFalse($accepts('phpmyadmin'));
+
+        // They left before confirming two-factor: the panel lets them back in to finish, nothing else does.
+        $friend->forceFill(['two_factor_confirmed_at' => null])->save();
+        $this->assertFalse($accepts('site-'.$site->id));
+        $this->turnOn('panel');
+        $this->withHeaders($this->basic(substr($code, 0, 3).' '.substr($code, 3), ''))->get('/login')->assertOk();
+    }
+
+    public function test_confirming_two_factor_keeps_the_browser_in(): void
+    {
+        $twoFactor = app(TwoFactor::class);
+        $friend = User::factory()->member()->create(['two_factor_secret' => $twoFactor->generateSecret(), 'two_factor_confirmed_at' => null]);
+        app(AccessGate::class)->saveRememberHours(72);
+        $this->actingAs($friend);
+
+        Livewire::test(EnableTwoFactor::class)->set('code', $twoFactor->currentCode($friend))->call('confirm')->assertHasNoErrors();
+
+        $this->assertEqualsWithDelta(now()->addHours(72)->getTimestamp(), session(AccessGate::SESSION_KEY), 5);
+    }
+
     public function test_webhooks_and_the_health_check_stay_open(): void
     {
         $this->turnOn('panel');
@@ -143,7 +179,7 @@ class AccessGateTest extends TestCase
     {
         $this->turnOn('panel');
         $gate = app(AccessGate::class);
-        cache()->put('access-gate:last:panel:127.0.0.1', hash('sha256', 'panel|111111|'), now()->addHour());
+        cache()->put('access-gate:last:panel:127.0.0.1:'.hash('sha256', 'panel|111111|'), true, now()->addHour());
 
         foreach (range(1, 6) as $try) {
             $this->withHeaders($this->basic('111111', ''))->get('/login')->assertUnauthorized();

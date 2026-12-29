@@ -714,7 +714,7 @@
                     @if ($website->basic_auth_enabled && $website->basic_auth_mode === \App\Models\Website::BASIC_AUTH_CODE)
                         <p class="mt-4 flex items-center gap-2 text-[12.5px] text-muted">
                             <span class="status-badge" style="--status-color: var(--color-success)">Active</span>
-                            Visitors are asked for your 6-digit authenticator code, then let in for a day.
+                            Visitors are asked for a 6-digit authenticator code, then let in for a day. Your code works, and the code of everyone you gave this website to.
                         </p>
                     @elseif ($website->basic_auth_enabled && $website->basic_auth_hash)
                         <p class="mt-4 flex items-center gap-2 text-[12.5px] text-muted">

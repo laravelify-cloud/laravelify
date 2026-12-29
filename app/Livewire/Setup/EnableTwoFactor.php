@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Setup;
 
+use App\Services\AccessGate;
 use App\Services\TwoFactor;
 use Livewire\Component;
 
@@ -64,7 +65,7 @@ class EnableTwoFactor extends Component
         $this->resetErrorBag();
     }
 
-    public function confirm(TwoFactor $twoFactor): void
+    public function confirm(TwoFactor $twoFactor, AccessGate $gate): void
     {
         $this->validate([
             'code' => ['required', 'string', 'min:6', 'max:8'],
@@ -96,6 +97,7 @@ class EnableTwoFactor extends Component
 
         $user->two_factor_confirmed_at = now();
         $user->save();
+        $gate->rememberPanel();
 
         $this->redirect(route('dashboard'));
     }
