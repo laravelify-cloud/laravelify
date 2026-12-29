@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\AccessRules;
+use App\Support\FolderLimit;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -85,6 +86,12 @@ class User extends Authenticatable
         return $this->rules;
     }
 
+    /** Changes whenever the role or the rules do, so an open page knows it shows an older access. */
+    public function accessVersion(): string
+    {
+        return substr(sha1($this->role.'|'.($this->attributes['access'] ?? '')), 0, 16);
+    }
+
     /**
      * Give a role and its rules. Full access needs no rules.
      */
@@ -103,6 +110,12 @@ class User extends Authenticatable
     public function canChange(Website $website, string $section): bool
     {
         return $this->hasFullAccess() || $this->accessRules()->allows($website, $section, true);
+    }
+
+    /** The folders of the website this account may open in its files. */
+    public function foldersOf(Website $website): FolderLimit
+    {
+        return new FolderLimit($this->hasFullAccess() ? null : $this->accessRules()->foldersOf($website));
     }
 
     public function canSeeServer(): bool

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Livewire\Websites\Files;
 use App\Models\Website;
 use App\Services\SitePaths;
+use App\Support\FolderLimit;
 use Illuminate\Http\Request;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -26,7 +27,7 @@ class WebsiteFileController extends Controller
             abort(404);
         }
 
-        return $this->serve($request, $paths, $root, true);
+        return $this->serve($request, $paths, $root, true, $request->user()->foldersOf($website));
     }
 
     /**
@@ -40,10 +41,10 @@ class WebsiteFileController extends Controller
             abort(404);
         }
 
-        return $this->serve($request, $paths, $root, false);
+        return $this->serve($request, $paths, $root, false, new FolderLimit(null));
     }
 
-    private function serve(Request $request, SitePaths $paths, string $root, bool $zipRoot): BinaryFileResponse
+    private function serve(Request $request, SitePaths $paths, string $root, bool $zipRoot, FolderLimit $limit): BinaryFileResponse
     {
         $relative = (string) $request->query('path', '');
 
@@ -53,7 +54,7 @@ class WebsiteFileController extends Controller
             abort(404);
         }
 
-        if (is_link($full) || ! is_readable($full)) {
+        if (is_link($full) || ! is_readable($full) || ! $limit->allows($paths->relative($root, $full))) {
             abort(404);
         }
 

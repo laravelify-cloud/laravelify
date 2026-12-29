@@ -79,6 +79,7 @@ class Health extends PanelComponent
         $statuses = collect($this->checks)->pluck('status');
 
         return view('livewire.websites.health', [
+            'canChange' => auth()->user()->canChange($this->website, 'health'),
             'summary' => match (true) {
                 $statuses->contains('fail') => ['fail', 'Something needs attention'],
                 $statuses->contains('warn') => ['warn', 'Working, with warnings'],

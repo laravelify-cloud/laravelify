@@ -15,6 +15,8 @@ use App\Services\SiteEnvironmentFile;
 use App\Services\SiteFiles;
 use App\Services\SitePaths;
 use App\Services\UploadLimits;
+use App\Support\FolderLimit;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Renderless;
@@ -136,7 +138,7 @@ class Files extends PanelComponent
             }
 
             $relative = trim($path, '/');
-            $full = $paths->locateIn($this->rootPath(), $relative);
+            $full = $this->locate($relative, false);
 
             if (! is_link($full) && is_dir($full)) {
                 $this->openDirectory($relative, $paths);
@@ -163,7 +165,7 @@ class Files extends PanelComponent
     public function openDirectory(string $relative, SitePaths $paths): void
     {
         try {
-            $full = $paths->resolveIn($this->rootPath(), $relative);
+            $full = $this->resolve($relative);
 
             if (is_link($full) || ! is_dir($full)) {
                 throw new RuntimeException('That folder does not exist.');
@@ -206,7 +208,7 @@ class Files extends PanelComponent
         try {
             $paths = app(SitePaths::class);
             $root = $this->rootPath();
-            $dir = $paths->resolveIn($this->rootPath(), $this->directory);
+            $dir = $this->resolve($this->directory);
 
             if (is_link($dir) || ! is_dir($dir)) {
                 throw new RuntimeException('That folder does not exist.');
@@ -223,7 +225,7 @@ class Files extends PanelComponent
             $rows = [];
 
             foreach ($names as $name) {
-                if ($name === '.' || $name === '..') {
+                if ($name === '.' || $name === '..' || ! $this->limit()->shows(ltrim($this->directory.'/'.$name, '/'))) {
                     continue;
                 }
 
@@ -258,7 +260,7 @@ class Files extends PanelComponent
     public function openFile(string $relative, SitePaths $paths): void
     {
         try {
-            $full = $paths->locateIn($this->rootPath(), $relative);
+            $full = $this->locate($relative);
 
             if (is_link($full) || ! is_file($full) || ! is_readable($full)) {
                 throw new RuntimeException('That file cannot be opened.');
@@ -321,7 +323,7 @@ class Files extends PanelComponent
         ]);
 
         try {
-            $full = $paths->locateIn($this->rootPath(), $this->openPath);
+            $full = $this->locate($this->openPath);
 
             if (is_link($full) || ! is_file($full)) {
                 throw new RuntimeException('That file is no longer there.');
@@ -385,7 +387,7 @@ class Files extends PanelComponent
     {
         try {
             $name = $this->safeName($newName);
-            $full = $paths->locateIn($this->rootPath(), $relative);
+            $full = $this->locate($relative);
             $root = $this->rootPath();
 
             if ($full === $root) {
@@ -398,7 +400,7 @@ class Files extends PanelComponent
 
             $target = dirname($full).DIRECTORY_SEPARATOR.$name;
 
-            if (! $paths->inside($root, dirname($target))) {
+            if (! $paths->inside($root, dirname($target)) || ! $this->limit()->allows($paths->relative($root, $target))) {
                 throw new RuntimeException('That path is outside the site folder.');
             }
 
@@ -430,7 +432,7 @@ class Files extends PanelComponent
         ]);
 
         try {
-            $dir = $paths->resolveIn($this->rootPath(), $target);
+            $dir = $this->resolve($target, true);
 
             if (is_link($dir) || ! is_dir($dir)) {
                 throw new RuntimeException('That folder does not exist.');
@@ -517,7 +519,7 @@ class Files extends PanelComponent
     public function restoreTrash(int $id): void
     {
         try {
-            $item = TrashItem::query()->where('scope', $this->taskScope())->findOrFail($id);
+            $item = $this->trash()->findOrFail($id);
             $restored = app(FileTrash::class)->restore($item, $this->rootPath());
             $this->refreshList();
             $this->toast('Restored to /'.$restored.'.');
@@ -537,7 +539,7 @@ class Files extends PanelComponent
         $errors = [];
 
         foreach (array_unique(array_map('strval', $paths)) as $path) {
-            $item = TrashItem::query()->where('scope', $this->taskScope())->where('original_path', $path)->latest('id')->first();
+            $item = $this->trash()->where('original_path', $path)->latest('id')->first();
 
             if (! $item) {
                 continue;
@@ -565,7 +567,7 @@ class Files extends PanelComponent
     public function purgeTrashPaths(array $paths, string $code): bool
     {
         return $this->withCode($code, function () use ($paths): string {
-            $items = TrashItem::query()->where('scope', $this->taskScope())->whereIn('original_path', array_map('strval', $paths))->get();
+            $items = $this->trash()->whereIn('original_path', array_map('strval', $paths))->get();
 
             foreach ($items as $item) {
                 app(FileTrash::class)->purge($item);
@@ -583,7 +585,7 @@ class Files extends PanelComponent
     public function purgeTrash(int $id, string $code): bool
     {
         return $this->withCode($code, function () use ($id): string {
-            $item = TrashItem::query()->where('scope', $this->taskScope())->findOrFail($id);
+            $item = $this->trash()->findOrFail($id);
             app(FileTrash::class)->purge($item);
 
             return $item->name.' was deleted for good.';
@@ -596,7 +598,7 @@ class Files extends PanelComponent
     public function emptyTrash(string $code): bool
     {
         return $this->withCode($code, function (): string {
-            $items = TrashItem::query()->where('scope', $this->taskScope())->get();
+            $items = $this->trash()->get();
 
             foreach ($items as $item) {
                 app(FileTrash::class)->purge($item);
@@ -641,6 +643,8 @@ class Files extends PanelComponent
                 throw new RuntimeException('Links cannot be duplicated.');
             }
 
+            $this->resolve($this->directory, true);
+
             if (! $this->operations()->isSmall($this->rootPath(), [$entry['relative']])) {
                 $this->startTask('files.copy', 'Duplicating '.$entry['name'], ['relatives' => [$entry['relative']], 'destination' => $this->directory]);
 
@@ -678,7 +682,7 @@ class Files extends PanelComponent
 
         try {
             $root = $this->rootPath();
-            $destinationPath = $paths->resolveIn($this->rootPath(), $destination);
+            $destinationPath = $this->resolve($destination, true);
 
             if (is_link($destinationPath) || ! is_dir($destinationPath)) {
                 throw new RuntimeException('That folder does not exist.');
@@ -704,7 +708,7 @@ class Files extends PanelComponent
             }
 
             foreach ($selected as $entry) {
-                $source = $paths->locateIn($this->rootPath(), $entry['relative']);
+                $source = $this->locate($entry['relative']);
 
                 if ($source === $root) {
                     throw new RuntimeException('The site folder cannot be '.($mode === 'move' ? 'moved' : 'copied').'.');
@@ -751,7 +755,7 @@ class Files extends PanelComponent
             }
 
             $entry = $this->selectedEntries([$relative])[0] ?? throw new RuntimeException('That file is no longer there.');
-            $full = $paths->locateIn($this->rootPath(), $entry['relative']);
+            $full = $this->locate($entry['relative']);
 
             if (is_link($full)) {
                 throw new RuntimeException('Permissions of a link cannot be changed.');
@@ -780,6 +784,7 @@ class Files extends PanelComponent
                 throw new RuntimeException('The PHP zip extension is not installed.');
             }
 
+            $this->resolve($this->directory, true);
             $selected = $this->selectedEntries($relatives);
 
             if ($selected === []) {
@@ -856,11 +861,15 @@ class Files extends PanelComponent
 
             $relative = trim(str_replace('\\', '/', $relative), '/');
 
+            if ($relative !== '' && FolderLimit::clean($relative) === null) {
+                throw new RuntimeException('That path is not allowed.');
+            }
+
             if ($relative === '' && $this->website === null) {
                 throw new RuntimeException('Open a folder to download it. The whole root is not zipped.');
             }
 
-            $full = app(SitePaths::class)->locateIn($this->rootPath(), $relative);
+            $full = $this->locate($relative);
 
             if (is_link($full) || ! is_dir($full)) {
                 throw new RuntimeException('That folder does not exist.');
@@ -882,7 +891,8 @@ class Files extends PanelComponent
             ->whereIn('status', [PanelTask::SUCCESS, PanelTask::FAILED])
             ->whereNotIn('id', $this->announced ?: [0])
             ->where('updated_at', '>', now()->subHour())
-            ->get();
+            ->get()
+            ->filter(fn (PanelTask $task): bool => $this->limit()->allowsTask($task));
 
         foreach ($finished as $task) {
             $this->announced[] = $task->id;
@@ -909,7 +919,7 @@ class Files extends PanelComponent
     {
         $task = PanelTask::query()->where('scope', $this->taskScope())->find($id);
 
-        if ($task && ! $task->isActive()) {
+        if ($task && ! $task->isActive() && $this->limit()->allowsTask($task)) {
             if ($file = $task->resultFile()) {
                 @unlink($file);
             }
@@ -927,7 +937,7 @@ class Files extends PanelComponent
     public function folderTree(string $relative, SitePaths $paths): array
     {
         try {
-            $dir = $paths->resolveIn($this->rootPath(), $relative);
+            $dir = $this->resolve($relative);
 
             if (is_link($dir) || ! is_dir($dir)) {
                 throw new RuntimeException('That folder does not exist.');
@@ -938,7 +948,7 @@ class Files extends PanelComponent
             foreach (scandir($dir) ?: [] as $name) {
                 $full = $dir.DIRECTORY_SEPARATOR.$name;
 
-                if ($name !== '.' && $name !== '..' && ! is_link($full) && is_dir($full)) {
+                if ($name !== '.' && $name !== '..' && ! is_link($full) && is_dir($full) && $this->limit()->shows(ltrim($paths->relative($this->rootPath(), $dir).'/'.$name, '/'))) {
                     $folders[] = $name;
                 }
             }
@@ -968,9 +978,14 @@ class Files extends PanelComponent
             'folderCount' => $folders,
             'fileCount' => count($this->entries) - $folders,
             'canZip' => FileOperations::canZip(),
-            'tasks' => $tasks = PanelTask::query()->where('scope', $this->taskScope())->where('updated_at', '>', now()->subHours(6))->latest('id')->limit(5)->get(),
+            'canWrite' => $canWrite = $this->website === null || auth()->user()->canChange($this->website, 'files'),
+            // A folder that only leads to the allowed ones gets nothing new.
+            'canAdd' => $canWrite && $this->limit()->allows($this->directory),
+            'canOpenHere' => $this->limit()->allows($this->directory),
+            'tasks' => $tasks = PanelTask::query()->where('scope', $this->taskScope())->where('updated_at', '>', now()->subHours(6))->latest('id')->limit(5)->get()
+                ->filter(fn (PanelTask $task): bool => $this->limit()->allowsTask($task))->values(),
             'tasksActive' => $tasks->contains(fn (PanelTask $task) => $task->isActive()),
-            'trashCount' => TrashItem::query()->where('scope', $this->taskScope())->count(),
+            'trashCount' => $this->trash()->count(),
             'trashGroups' => $this->showTrash ? $this->trashGroups() : collect(),
             'downloadBase' => $this->website
                 ? route('websites.files.download', $this->website, false)
@@ -1012,7 +1027,7 @@ class Files extends PanelComponent
      */
     private function trashGroups(): Collection
     {
-        return TrashItem::query()->where('scope', $this->taskScope())->latest('id')->limit(self::TRASH_SHOWN)->get()
+        return $this->trash()->latest('id')->limit(self::TRASH_SHOWN)->get()
             ->groupBy('original_path')
             ->map(fn ($versions, string $path) => [
                 'path' => $path,
@@ -1072,6 +1087,77 @@ class Files extends PanelComponent
         return $this->website ? $paths->root($this->website) : $paths->globalRoot();
     }
 
+    /** The folders of the website the signed-in account may work with. */
+    private function limit(): FolderLimit
+    {
+        return $this->website ? auth()->user()->foldersOf($this->website) : new FolderLimit(null);
+    }
+
+    /**
+     * A real folder or file the account may open; with $work, one it may work in too, not only a
+     * folder on the way to it.
+     */
+    private function resolve(string $relative, bool $work = false): string
+    {
+        $paths = app(SitePaths::class);
+        $root = $this->rootPath();
+        $full = $paths->resolveIn($root, $relative);
+        $this->checkLimit($paths->relative($root, $full), $work);
+
+        return $full;
+    }
+
+    /** The named entry, a link as the link itself, when the account may work with it. */
+    private function locate(string $relative, bool $work = true): string
+    {
+        $paths = app(SitePaths::class);
+        $root = $this->rootPath();
+        $full = $paths->locateIn($root, $relative);
+        $this->checkLimit($paths->relative($root, $full), $work);
+
+        return $full;
+    }
+
+    private function checkLimit(string $relative, bool $work): void
+    {
+        if (! ($work ? $this->limit()->allows($relative) : $this->limit()->shows($relative))) {
+            throw new RuntimeException('Your access does not include this folder. Ask the owner of the panel.');
+        }
+    }
+
+    /** Whether an entry is inside an allowed folder. The allowed folder itself is not moved or deleted. */
+    private function insideLimit(string $relative): bool
+    {
+        if ($this->limit()->isWhole()) {
+            return true;
+        }
+
+        $parent = FolderLimit::clean($relative) === null ? null : FolderLimit::clean(dirname($relative));
+
+        try {
+            return $parent !== null && $this->resolve($parent, true) !== '';
+        } catch (RuntimeException) {
+            return false;
+        }
+    }
+
+    /**
+     * The deleted files of this file manager, only from the folders the account may open.
+     *
+     * @return Builder<TrashItem>
+     */
+    private function trash(): Builder
+    {
+        $items = TrashItem::query()->where('scope', $this->taskScope());
+
+        if ($this->limit()->isWhole()) {
+            return $items;
+        }
+
+        return $items->clone()->whereKey($items->get(['id', 'original_path'])
+            ->filter(fn (TrashItem $item): bool => $this->limit()->allows($item->original_path))->modelKeys());
+    }
+
     /**
      * Entries of the current listing that match the given paths.
      *
@@ -1082,7 +1168,7 @@ class Files extends PanelComponent
     {
         $wanted = array_map('strval', $relatives);
 
-        return array_values(array_filter($this->entries, fn (array $entry): bool => in_array($entry['relative'], $wanted, true)));
+        return array_values(array_filter($this->entries, fn (array $entry): bool => in_array($entry['relative'], $wanted, true) && $this->insideLimit((string) $entry['relative'])));
     }
 
     /**
@@ -1115,7 +1201,7 @@ class Files extends PanelComponent
     private function newEntryPath(string $name, SitePaths $paths): string
     {
         $name = $this->safeName($name);
-        $dir = $paths->resolveIn($this->rootPath(), $this->directory);
+        $dir = $this->resolve($this->directory, true);
 
         if (is_link($dir) || ! is_dir($dir)) {
             throw new RuntimeException('That folder does not exist.');

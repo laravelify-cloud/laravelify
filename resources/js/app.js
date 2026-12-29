@@ -269,6 +269,66 @@ window.dbGrid = function () {
 })();
 
 /*
+ * What an account may not do is an alert, not Livewire's error window. When the owner changes the
+ * access of someone who has the panel open, their page loads again instead of showing the old one.
+ */
+(() => {
+    let checking = false;
+    let reloading = false;
+
+    const checkAccess = async () => {
+        const url = document.body?.dataset.accessUrl;
+
+        if (!url || checking || reloading || document.hidden) {
+            return;
+        }
+
+        checking = true;
+
+        try {
+            const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            const { version } = await response.json();
+
+            if (response.ok && version && document.body.dataset.access && version !== document.body.dataset.access) {
+                reloading = true;
+                window.toast?.('Your access was changed. Loading this page again…', 'warning');
+                setTimeout(() => window.location.reload(), 1200);
+            }
+        } catch (e) {
+            // Signed out or offline: the next click says so.
+        } finally {
+            checking = false;
+        }
+    };
+
+    document.addEventListener('livewire:init', () => {
+        window.Livewire.hook('request', ({ fail }) => {
+            fail(({ status, content, preventDefault }) => {
+                if (status !== 403) {
+                    return;
+                }
+
+                let message = '';
+
+                try {
+                    message = JSON.parse(content).message;
+                } catch (e) {
+                    // Not from the panel itself.
+                }
+
+                preventDefault();
+                window.toast?.(message || 'Your access does not include this. Ask the owner of the panel.', 'warning');
+                checkAccess();
+            });
+        });
+    });
+
+    document.addEventListener('livewire:navigated', checkAccess);
+    document.addEventListener('visibilitychange', checkAccess);
+    setInterval(checkAccess, 20000);
+})();
+
+/*
  * "Add website" keeps a draft in the browser as you type (every field, the repository loaded and
  * the list it came from). After a reload it offers the draft back, or a fresh form. A draft older
  * than a week is dropped; the page that follows a created website removes it.

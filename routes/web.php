@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccessVersionController;
 use App\Http\Controllers\CloudLoginController;
 use App\Http\Controllers\CodeWorkspaceDownloadController;
 use App\Http\Controllers\DatabaseExportController;
@@ -184,6 +185,7 @@ Route::get('/security/access', SecurityAccess::class)->name('security.access');
 Route::get('/security/users', SecurityUsers::class)->name('security.users');
 Route::get('/security/private-keys', PrivateKeys::class)->name('security.private-keys');
 Route::get('/account', AccountProfile::class)->name('account.profile');
+Route::get('/account/access', AccessVersionController::class)->name('account.access');
 Route::get('/account/security', AccountSecurity::class)->name('account.security');
 
 Route::get('/sources', SourceIndex::class)->name('sources.index');

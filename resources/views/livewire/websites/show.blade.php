@@ -109,7 +109,7 @@
                 </div>
             </div>
 
-            @if (! $full && $sees['database'] && filled($website->db_name) && in_array($website->db_engine, [null, '', \App\Support\DatabaseEngines::MYSQL], true))
+            @if (! $full && $sees['database'] && filled($website->db_name) && in_array($website->db_engine, [null, '', \App\Support\DatabaseEngines::MYSQL], true) && \App\Services\MemberGuard::canSeeDatabase(auth()->user(), $website->db_name))
                 <a class="app-tab" href="{{ route('database.show', $website->db_name) }}" wire:navigate title="The tables and rows of this website">
                     <x-menu-icon name="database" class="size-3.5 opacity-70" />
                     Database

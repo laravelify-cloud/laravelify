@@ -55,7 +55,7 @@ class MemberAccess
         return match ($name) {
             'dashboard', 'logout', 'setup.two-factor', 'login', 'invite', 'cloud-login', 'cloud-login.confirm',
             'groups.index', 'deployments.index', 'monitoring.index', 'my-websites',
-            'account.security', 'account.profile' => true,
+            'account.security', 'account.profile', 'account.access' => true,
             'groups.show' => $request->route('group') instanceof Group && Group::query()->visibleTo($user)->whereKey($request->route('group')->id)->exists(),
             'websites.show' => $sees(),
             'websites.files.download' => $sees('files'),
@@ -65,8 +65,8 @@ class MemberAccess
             'deployments.log' => ($deployment = $request->route('deployment')) instanceof Deployment && $deployment->website !== null && $user->canSee($deployment->website, 'deployments'),
             'tasks.download' => $this->ownsTask($request->route('panelTask'), $user),
             'terminal.sessions.output', 'terminal.sessions.input', 'terminal.sessions.stop' => $this->ownsTerminal((string) $request->route('session'), $user),
-            'database.show', 'database.table' => MemberGuard::websiteOfDatabase($user, (string) $request->route('database')) !== null,
-            'database.export' => is_string($request->input('database')) && MemberGuard::websiteOfDatabase($user, $request->input('database')) !== null,
+            'database.show', 'database.table' => MemberGuard::canSeeDatabase($user, (string) $request->route('database')),
+            'database.export' => is_string($request->input('database')) && MemberGuard::canSeeDatabase($user, $request->input('database')),
             default => false,
         };
     }
@@ -80,7 +80,7 @@ class MemberAccess
 
         $website = Website::query()->find((int) $match[1]);
 
-        return $website !== null && $user->canSee($website, 'files');
+        return $website !== null && $user->canSee($website, 'files') && $user->foldersOf($website)->allowsTask($task);
     }
 
     /** A command keeps running after access is taken away; its output does not stay open. */

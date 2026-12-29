@@ -7,12 +7,17 @@ use App\Models\Group;
 use App\Models\Invitation;
 use App\Models\User;
 use App\Models\Website;
+use App\Services\DatabaseBrowser;
+use App\Services\SitePaths;
 use App\Services\SiteUser;
 use App\Support\AccessRules;
+use App\Support\FolderLimit;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
+use Throwable;
 
 /**
  * Everyone who can sign in to the panel, and the registration links that let more people in, with
@@ -51,6 +56,23 @@ class Users extends PanelComponent
 
     public bool $server = true;
 
+    /** "own" for the databases of the websites, or "chosen" ones by name. */
+    public string $databaseScope = 'own';
+
+    /** @var list<string> */
+    public array $databases = [];
+
+    /** @var array<int, list<string>> Website id => the only folders to show; without it, all of them */
+    #[Locked]
+    public array $folders = [];
+
+    /** The website whose folders are being chosen, and the folder that is open there. */
+    #[Locked]
+    public ?int $folderWebsite = null;
+
+    #[Locked]
+    public string $folderPath = '';
+
     /** The invitation just made: its link is shown to copy. */
     #[Locked]
     public ?int $createdId = null;
@@ -83,6 +105,9 @@ class Users extends PanelComponent
             $this->websiteLevels = array_replace($this->websiteLevels, array_intersect_key($rules->websites, $this->websiteLevels));
             $this->sections = array_replace(array_fill_keys(array_keys(AccessRules::SECTIONS), ''), $rules->sections);
             $this->server = $rules->server;
+            $this->databaseScope = $rules->databases === null ? 'own' : 'chosen';
+            $this->databases = $rules->databases ?? [];
+            $this->folders = array_intersect_key($rules->folders, $this->websiteLevels);
         }
 
         $this->formOpen = true;
@@ -110,6 +135,113 @@ class Users extends PanelComponent
         foreach ($this->sections as $key => $level) {
             $this->sections[$key] = $level !== '' && ($role === AccessRules::WRITE || ! (AccessRules::SECTIONS[$key]['write_only'] ?? false)) ? $role : '';
         }
+    }
+
+    /**
+     * Set one section. Changing something also needs the website to allow it, so when no chosen
+     * website does yet, they follow.
+     */
+    public function setSection(string $key, string $level): void
+    {
+        if (! isset(AccessRules::SECTIONS[$key]) || ! in_array($level, ['', AccessRules::READ, AccessRules::WRITE], true)) {
+            return;
+        }
+
+        $this->sections[$key] = $level;
+
+        $rules = $this->rules();
+
+        if ($level === AccessRules::WRITE && ! $rules->changesWebsites()) {
+            $this->raiseWebsites();
+
+            if ($rules->givesWebsites()) {
+                $this->toast('The chosen websites are now Read and write too, so this section can be changed.', 'warning');
+            }
+        }
+    }
+
+    /** Make the websites and the sections agree that things can be changed. */
+    public function allowChanges(): void
+    {
+        if (! $this->rules()->changesWebsites()) {
+            $this->raiseWebsites();
+        }
+
+        if (! in_array(AccessRules::WRITE, $this->sections, true)) {
+            $this->sections = array_map(fn (string $level): string => $level === '' ? '' : AccessRules::WRITE, $this->sections);
+        }
+    }
+
+    private function raiseWebsites(): void
+    {
+        $raise = fn (string $level): string => $level === AccessRules::READ ? AccessRules::WRITE : $level;
+        $this->role = AccessRules::WRITE;
+        $this->groupLevels = array_map($raise, $this->groupLevels);
+        $this->websiteLevels = array_map($raise, $this->websiteLevels);
+    }
+
+    /** Open the folders of a website to choose from, or one of its folders. */
+    public function browseFolders(int $id, string $path = ''): void
+    {
+        $this->folderWebsite = $id;
+        $this->folderPath = FolderLimit::clean($path) ?? '';
+    }
+
+    public function closeFolders(): void
+    {
+        $this->reset('folderWebsite', 'folderPath');
+    }
+
+    /** Give or take back one folder; a folder includes everything inside it. */
+    public function toggleFolder(int $id, string $path): void
+    {
+        $path = FolderLimit::clean($path);
+
+        if ($path === null || ! isset($this->websiteLevels[$id])) {
+            return;
+        }
+
+        $chosen = $this->folders[$id] ?? [];
+
+        if (in_array($path, $chosen, true)) {
+            $chosen = array_values(array_diff($chosen, [$path]));
+        } elseif ((new FolderLimit($chosen))->allows($path)) {
+            return;
+        } else {
+            $chosen = [...array_values(array_filter($chosen, fn (string $folder): bool => ! str_starts_with($folder, $path.'/'))), $path];
+        }
+
+        if ($chosen === []) {
+            unset($this->folders[$id]);
+
+            return;
+        }
+
+        sort($chosen);
+        $this->folders[$id] = $chosen;
+    }
+
+    /** Give the whole website again. */
+    public function clearFolders(int $id): void
+    {
+        unset($this->folders[$id]);
+    }
+
+    /** The rules the form says now. */
+    private function rules(): AccessRules
+    {
+        return AccessRules::from([
+            // "All websites" follows the role; a website chosen below it still has its own level.
+            'all' => $this->scope === 'all' ? $this->role : null,
+            'groups' => $this->scope === 'all' ? [] : $this->groupLevels,
+            'websites' => $this->websiteLevels,
+            'sections' => $this->sections,
+            'server' => $this->server,
+            'databases' => $this->databaseScope === 'chosen'
+                ? array_values(array_filter($this->databases, fn (mixed $name): bool => is_string($name) && DatabaseBrowser::validDatabase($name)))
+                : null,
+            'folders' => $this->folders,
+        ]);
     }
 
     /**
@@ -144,14 +276,7 @@ class Users extends PanelComponent
         }
 
         $role = $this->role === self::FULL ? User::ADMIN : User::MEMBER;
-        $rules = AccessRules::from([
-            // "All websites" follows the role; a website chosen below it still has its own level.
-            'all' => $this->scope === 'all' ? $this->role : null,
-            'groups' => $this->scope === 'all' ? [] : $this->groupLevels,
-            'websites' => $this->websiteLevels,
-            'sections' => $this->sections,
-            'server' => $this->server,
-        ]);
+        $rules = $this->rules();
 
         if ($role === User::MEMBER && ! $rules->givesWebsites()) {
             $this->addError('scope', 'Choose at least one group or website, or all websites.');
@@ -165,6 +290,12 @@ class Users extends PanelComponent
             return;
         }
 
+        if ($role === User::MEMBER && isset($rules->sections['database']) && $rules->databases === []) {
+            $this->addError('databases', 'Choose at least one database, or turn the Database section off.');
+
+            return;
+        }
+
         if ($this->userId !== null) {
             $user = $this->changeable($this->userId);
 
@@ -173,7 +304,7 @@ class Users extends PanelComponent
             }
 
             $user->grant($role, $rules);
-            $this->toast('Access of '.$user->name.' saved. It applies from their next click.');
+            $this->toast('Access of '.$user->name.' saved. If they have the panel open, their page loads again by itself.');
         } else {
             $this->createdId = Invitation::issue(auth()->user(), $this->label, $this->email ?: null, $role, $rules, $this->days)->id;
             $this->toast('Registration link ready. Copy it and send it.');
@@ -231,7 +362,7 @@ class Users extends PanelComponent
 
     private function resetForm(): void
     {
-        $this->reset('userId', 'label', 'email', 'days', 'role', 'scope', 'server', 'createdId');
+        $this->reset('userId', 'label', 'email', 'days', 'role', 'scope', 'server', 'createdId', 'databaseScope', 'databases', 'folders', 'folderWebsite', 'folderPath');
         $this->resetErrorBag();
         $this->groupLevels = Group::query()->pluck('id')->mapWithKeys(fn (int $id): array => [$id => ''])->all();
         $this->websiteLevels = Website::query()->pluck('id')->mapWithKeys(fn (int $id): array => [$id => ''])->all();
@@ -260,9 +391,73 @@ class Users extends PanelComponent
             ? 'All websites'
             : implode(', ', array_slice($names, 0, 3)).(count($names) > 3 ? ' and '.(count($names) - 3).' more' : '');
         $level = in_array(AccessRules::WRITE, $rules->sections, true)
-            && in_array(AccessRules::WRITE, [$rules->all, ...$rules->groups, ...$rules->websites], true) ? 'read and write' : 'read only';
+            && $rules->changesWebsites() ? 'read and write' : 'read only';
 
-        return ($where !== '' ? $where : 'Nothing left').' · '.$level.' · '.count($rules->sections).' of '.count(AccessRules::SECTIONS).' sections';
+        return ($where !== '' ? $where : 'Nothing left').' · '.$level.' · '.count($rules->sections).' of '.count(AccessRules::SECTIONS).' sections'
+            .(isset($rules->sections['database']) && $rules->databases !== null ? ' · '.count($rules->databases).' chosen '.Str::plural('database', count($rules->databases)) : '')
+            .(isset($rules->sections['files']) && $rules->folders !== [] ? ' · only chosen folders' : '');
+    }
+
+    /**
+     * The server's MySQL databases to choose from, with chosen ones that are gone.
+     *
+     * @return list<string>
+     */
+    private function databaseOptions(): array
+    {
+        try {
+            $names = array_column(app(DatabaseBrowser::class)->databases(), 'name');
+        } catch (Throwable) {
+            $names = [];
+        }
+
+        return array_values(array_unique([...$names, ...array_filter($this->databases, is_string(...))]));
+    }
+
+    /**
+     * What the folder chooser shows: the folders inside the open one.
+     *
+     * @return array{folders: list<array{name: string, path: string}>, error: string}
+     */
+    private function folderOptions(): array
+    {
+        $website = Website::query()->find($this->folderWebsite);
+
+        if ($website === null) {
+            return ['folders' => [], 'error' => ''];
+        }
+
+        try {
+            $paths = app(SitePaths::class);
+            $root = $paths->root($website);
+            $directory = $paths->resolveIn($root, $this->folderPath);
+            $this->folderPath = $paths->relative($root, $directory);
+            $names = array_filter(@scandir($directory) ?: [], fn (string $name): bool => ! in_array($name, ['.', '..'], true)
+                && ! is_link($directory.DIRECTORY_SEPARATOR.$name) && is_dir($directory.DIRECTORY_SEPARATOR.$name));
+            natcasesort($names);
+
+            return [
+                'folders' => array_values(array_map(fn (string $name): array => ['name' => $name, 'path' => ltrim($this->folderPath.'/'.$name, '/')], $names)),
+                'error' => '',
+            ];
+        } catch (Throwable $exception) {
+            return ['folders' => [], 'error' => $exception->getMessage()];
+        }
+    }
+
+    /**
+     * Why someone with these rules could still change nothing, or null.
+     */
+    private function conflict(AccessRules $rules): ?string
+    {
+        $websites = $rules->changesWebsites();
+        $sections = in_array(AccessRules::WRITE, $rules->sections, true);
+
+        return match (true) {
+            $sections && ! $websites && $rules->givesWebsites() => 'Some sections are Read and write, but every chosen website is Read only.',
+            $websites && ! $sections && $rules->sections !== [] => 'The websites are Read and write, but every section is only Read.',
+            default => null,
+        };
     }
 
     public function render(): View
@@ -271,6 +466,8 @@ class Users extends PanelComponent
         $websites = $groups->flatMap->websites;
         $groupNames = $groups->pluck('name', 'id');
         $websiteNames = $websites->pluck('name', 'id');
+        $rules = $this->rules();
+        $limited = $this->formOpen && $this->role !== self::FULL;
 
         return view('livewire.security.users', [
             'users' => User::query()->orderBy('id')->get()->map(fn (User $user): array => [
@@ -288,6 +485,13 @@ class Users extends PanelComponent
             'created' => $this->createdId !== null ? Invitation::query()->open()->find($this->createdId) : null,
             'groups' => $groups,
             'areas' => collect(AccessRules::SECTIONS)->groupBy('area', true),
+            'conflict' => $limited ? $this->conflict($rules) : null,
+            'databaseOptions' => $limited && ($this->sections['database'] ?? '') !== '' ? $this->databaseOptions() : [],
+            // An environment follows its main website unless it has folders of its own.
+            'folderWebsites' => $limited && ($this->sections['files'] ?? '') !== ''
+                ? $websites->filter(fn (Website $website): bool => $rules->level($website->id, $website->parent_id, $website->group_id) !== null)->values()
+                : collect(),
+            'folderOptions' => $limited && $this->folderWebsite !== null ? $this->folderOptions() : ['folders' => [], 'error' => ''],
             'canGiveFull' => auth()->user()->isOwner(),
             // Older websites share a Linux user, so commands of one reach the files of the others.
             'shared' => $this->formOpen && config('laravelify.host_commands')

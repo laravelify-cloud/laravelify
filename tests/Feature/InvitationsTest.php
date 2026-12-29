@@ -12,6 +12,7 @@ use App\Models\Website;
 use App\Services\AccessGate;
 use App\Services\TwoFactor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -124,6 +125,62 @@ class InvitationsTest extends TestCase
         Livewire::test(Users::class)->set('confirmName', $this->owner->email)->call('remove', $this->owner->id);
         Livewire::test(Users::class)->set('confirmName', $second->email)->call('remove', $second->id);
         $this->assertSame(2, User::query()->count());
+    }
+
+    public function test_a_section_with_changes_makes_the_read_only_websites_changeable(): void
+    {
+        $website = Website::factory()->create();
+        $member = User::factory()->member(['websites' => [$website->id => 'read'], 'sections' => ['general' => 'read', 'logs' => 'read']])->create();
+        $this->actingAs($this->owner);
+
+        Livewire::test(Users::class)->call('edit', $member->id)
+            ->call('setSection', 'general', 'write')
+            ->assertSet('role', 'write')
+            ->call('save')->assertHasNoErrors();
+
+        $this->assertTrue($member->fresh()->canChange($website, 'general'));
+        $this->assertFalse($member->fresh()->canChange($website, 'logs'));
+    }
+
+    public function test_access_that_changes_nothing_is_pointed_out_and_fixed(): void
+    {
+        $website = Website::factory()->create();
+        $member = User::factory()->member(['websites' => [$website->id => 'read'], 'sections' => ['general' => 'write']])->create();
+        $this->actingAs($this->owner);
+
+        Livewire::test(Users::class)->call('edit', $member->id)
+            ->assertSee('They could not change anything yet')
+            ->call('allowChanges')
+            ->assertDontSee('They could not change anything yet')
+            ->call('save');
+
+        $this->assertTrue($member->fresh()->canChange($website, 'general'));
+    }
+
+    public function test_databases_and_folders_are_chosen_in_the_form(): void
+    {
+        $root = sys_get_temp_dir().DIRECTORY_SEPARATOR.'access-'.uniqid();
+        mkdir($root.'/storage/app', recursive: true);
+        $website = Website::factory()->create(['deploy_path' => $root]);
+        $member = User::factory()->member(['websites' => [$website->id => 'read'], 'sections' => ['files' => 'read', 'database' => 'read']])->create();
+        $this->actingAs($this->owner);
+
+        try {
+            Livewire::test(Users::class)->call('edit', $member->id)
+                ->call('browseFolders', $website->id)->assertSee('storage')
+                ->call('toggleFolder', $website->id, 'storage/app')
+                ->call('toggleFolder', $website->id, '../outside')
+                ->set('databaseScope', 'chosen')
+                ->call('save')->assertHasErrors('databases')
+                ->set('databases', ['shop', 'mysql'])
+                ->call('save')->assertHasNoErrors();
+        } finally {
+            File::deleteDirectory($root);
+        }
+
+        $rules = $member->fresh()->accessRules();
+        $this->assertSame([$website->id => ['storage/app']], $rules->folders);
+        $this->assertSame(['shop'], $rules->databases);
     }
 
     public function test_editing_access_keeps_what_was_given(): void

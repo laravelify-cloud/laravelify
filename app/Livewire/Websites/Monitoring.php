@@ -298,6 +298,8 @@ class Monitoring extends PanelComponent
             'tracking' => $security->hasInclude($this->website) && is_file(SiteSecurity::metricsLog($this->website)),
             'blockedIps' => $security->blockedIps($this->website),
             'openIssues' => $this->website->issues()->where('status', 'open')->count(),
+            'canChange' => auth()->user()->canChange($this->website, 'monitoring'),
+            'full' => auth()->user()->hasFullAccess(),
         ];
 
         if ($this->view === 'overview') {

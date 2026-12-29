@@ -14,7 +14,7 @@ use Livewire\Attributes\Locked;
 use Throwable;
 
 /**
- * More chats for the panel's bot, next to the main one: each for all websites or only chosen
+ * More chats next to the main one, written to by the main bot or a bot of their own: each for all websites or only chosen
  * groups and websites, with its own events.
  */
 class TelegramChats extends PanelComponent
@@ -32,12 +32,25 @@ class TelegramChats extends PanelComponent
 
     public string $threadId = '';
 
+    /** Sent by the main bot, or by a bot of its own. */
+    public bool $ownBot = false;
+
+    /** A new token for its own bot. A saved one never comes back to the page. */
+    public string $botToken = '';
+
+    #[Locked]
+    public bool $hasBot = false;
+
+    #[Locked]
+    public string $botName = '';
+
     /** @var list<array{chat_id: string, thread_id: string, title: string, type: string}> */
     public array $detected = [];
 
-    public function add(): void
+    public function add(TelegramClient $telegram): void
     {
         $this->resetForm();
+        $this->ownBot = ! $telegram->canUseMoreChats();
         $this->allWebsites = false;
         $this->events = TelegramClient::DEFAULT_EVENTS;
         $this->formOpen = true;
@@ -51,6 +64,8 @@ class TelegramChats extends PanelComponent
         $this->name = $chat->name;
         $this->chatId = $chat->chat_id;
         $this->threadId = (string) $chat->thread_id;
+        $this->hasBot = $this->ownBot = filled($chat->bot_token);
+        $this->botName = (string) $chat->bot_name;
         $this->events = array_values((array) $chat->events);
         $this->allWebsites = $chat->all_websites;
         $this->groupIds = (array) $chat->group_ids;
@@ -58,14 +73,17 @@ class TelegramChats extends PanelComponent
         $this->formOpen = true;
     }
 
-    public function save(): void
+    public function save(TelegramClient $telegram): void
     {
         $this->validate([
             'name' => ['required', 'string', 'max:80'],
             'chatId' => ['required', 'string', 'max:64', 'regex:/^(-?\d+|@[A-Za-z0-9_]{5,})$/'],
             'threadId' => ['nullable', 'string', 'max:20', 'regex:/^\d+$/'],
+            'ownBot' => ['boolean'],
+            'botToken' => [$this->ownBot && ! $this->hasBot ? 'required' : 'nullable', 'string', 'max:120'],
             ...$this->choiceRules(),
         ], [
+            'botToken.required' => 'Paste the token of the bot, or use the main bot.',
             'chatId.regex' => 'Use a numeric chat ID like -1001234567890, or a public @channelname.',
             'threadId.regex' => 'The thread (topic) ID is a number.',
             'events.required' => 'Choose at least one message to send.',
@@ -77,6 +95,20 @@ class TelegramChats extends PanelComponent
         }
 
         $chat = $this->editing !== null ? $this->chat($this->editing) : new TelegramChat;
+        $token = trim($this->botToken);
+
+        if (! $this->ownBot) {
+            $chat->fill(['bot_token' => null, 'bot_name' => null]);
+        } elseif ($token !== '') {
+            try {
+                $chat->fill(['bot_token' => $token, 'bot_name' => $telegram->nameOf($token)]);
+            } catch (Throwable $exception) {
+                $this->addError('botToken', $exception->getMessage());
+
+                return;
+            }
+        }
+
         $chat->fill([
             ...$chosen,
             'name' => trim($this->name),
@@ -85,6 +117,7 @@ class TelegramChats extends PanelComponent
             'last_error' => null,
         ])->save();
 
+        $this->reset('botToken');
         $this->formOpen = false;
         $this->toast('Chat '.$chat->name.' saved.');
     }
@@ -99,7 +132,7 @@ class TelegramChats extends PanelComponent
         $chat = $this->chat($id);
 
         try {
-            $telegram->send('✅ Laravelify: <b>'.TelegramClient::escape($chat->name)."</b> is connected.\n\nIt gets messages of: ".TelegramClient::escape($this->scopeLabel($chat)).'.', null, $chat->chat_id, (string) $chat->thread_id);
+            $telegram->send('✅ Laravelify: <b>'.TelegramClient::escape($chat->name)."</b> is connected.\n\nIt gets messages of: ".TelegramClient::escape($this->scopeLabel($chat)).'.', $chat->bot_token ?: null, $chat->chat_id, (string) $chat->thread_id);
             $chat->update(['last_error' => null]);
             $this->toast('Test message sent. Check Telegram.');
         } catch (Throwable $exception) {
@@ -117,7 +150,13 @@ class TelegramChats extends PanelComponent
     public function detect(TelegramClient $telegram): void
     {
         try {
-            $this->detected = $telegram->recentChats((string) Setting::getValue('telegram_bot_token'));
+            $token = match (true) {
+                ! $this->ownBot => (string) Setting::getValue('telegram_bot_token'),
+                trim($this->botToken) !== '' => trim($this->botToken),
+                $this->editing !== null => (string) $this->chat($this->editing)->bot_token,
+                default => '',
+            };
+            $this->detected = $telegram->recentChats($token);
 
             if ($this->detected === []) {
                 $this->toast('No chats found. Send a message in the group, then try again.', 'warning');
@@ -162,7 +201,7 @@ class TelegramChats extends PanelComponent
 
     private function resetForm(): void
     {
-        $this->reset('editing', 'name', 'chatId', 'threadId', 'events', 'allWebsites', 'groupIds', 'websiteIds', 'detected');
+        $this->reset('editing', 'name', 'chatId', 'threadId', 'events', 'allWebsites', 'groupIds', 'websiteIds', 'detected', 'ownBot', 'botToken', 'hasBot', 'botName');
         $this->resetErrorBag();
     }
 
@@ -173,6 +212,7 @@ class TelegramChats extends PanelComponent
                 ->map(fn (TelegramChat $chat): array => ['chat' => $chat, 'scope' => $this->scopeLabel($chat)]),
             'personal' => TelegramChat::query()->whereNotNull('user_id')->with('user')->orderBy('id')->get(),
             'ready' => $telegram->canUseMoreChats(),
+            'mainBot' => $this->formOpen ? $telegram->botName() : null,
             'choices' => $this->formOpen ? $this->choices() : collect(),
             'eventGroups' => TelegramClient::EVENT_GROUPS,
         ]);

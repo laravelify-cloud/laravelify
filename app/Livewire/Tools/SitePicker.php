@@ -27,17 +27,19 @@ class SitePicker extends PanelComponent
     public function render(): View
     {
         $user = auth()->user();
-        $websites = $this->tool === 'database'
-            ? MemberGuard::databaseWebsites($user)
-            : Website::query()->visibleTo($user, $this->tool)->with('group')->orderBy('name')->get();
 
         return view('livewire.tools.site-picker', [
-            'websites' => $websites->map(fn (Website $website): array => [
-                'website' => $website,
-                'url' => $this->tool === 'database'
-                    ? route('database.show', $website->db_name)
-                    : route('websites.show', ['website' => $website, 'tab' => $this->tool]),
-            ]),
+            'rows' => $this->tool === 'database'
+                ? MemberGuard::databases($user)->values()->map(fn (array $database): array => [
+                    'name' => $database['website']?->name ?? $database['name'],
+                    'detail' => $database['name'],
+                    'url' => route('database.show', $database['name']),
+                ])
+                : Website::query()->visibleTo($user, $this->tool)->with('group')->orderBy('name')->get()->map(fn (Website $website): array => [
+                    'name' => $website->name,
+                    'detail' => $website->group?->name,
+                    'url' => route('websites.show', ['website' => $website, 'tab' => $this->tool]),
+                ]),
         ])->layout('layouts.app')->title(self::TOOLS[$this->tool]);
     }
 }

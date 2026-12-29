@@ -4,6 +4,7 @@ namespace App\Livewire\Monitoring;
 
 use App\Livewire\Concerns\FixesWithAi;
 use App\Livewire\PanelComponent;
+use App\Models\Website;
 use App\Services\Glitchtip as GlitchtipClient;
 use App\Services\GlitchtipInsights;
 use App\Services\IssueFixer;
@@ -260,7 +261,12 @@ class Glitchtip extends PanelComponent
             }
         }
 
+        $user = auth()->user();
+        $website = $this->lockedProject > 0 ? Website::query()->where('glitchtip_project_id', $this->lockedProject)->first() : null;
+
         return view('livewire.monitoring.glitchtip', [
+            'full' => $user->hasFullAccess(),
+            'canChange' => $user->hasFullAccess() || ($website !== null && $user->canChange($website, 'glitchtip')),
             'available' => $available,
             'rows' => $rows,
             'page' => $page,

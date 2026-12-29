@@ -13,6 +13,8 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -78,4 +80,19 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        // Something an account may not do: a message the page shows as an alert (app.js), or a page that says so.
+        $exceptions->render(function (HttpException $exception, Request $request): ?Response {
+            if ($exception->getStatusCode() !== 403 || $request->user() === null) {
+                return null;
+            }
+
+            $message = $exception->getMessage() ?: 'Your access does not include this. Ask the owner of the panel.';
+
+            if ($request->hasHeader('X-Livewire')) {
+                return response()->json(['message' => $message], 403);
+            }
+
+            return $request->expectsJson() ? null : response()->view('errors.access', ['message' => $message], 403);
+        });
     })->create();

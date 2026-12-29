@@ -17,7 +17,9 @@
         <div class="callout">
             <x-menu-icon name="danger" class="size-4 shrink-0 text-warning" />
             <p class="min-w-0 flex-1">This site writes to the shared nginx logs, so its access and error logs cannot be shown here. Add per-site log files to its nginx config.</p>
-            <button class="btn" type="button" wire:click="enableNginxLogs" wire:loading.attr="disabled" wire:target="enableNginxLogs">Enable nginx logs</button>
+            @if ($canChange)
+                <button class="btn" type="button" wire:click="enableNginxLogs" wire:loading.attr="disabled" wire:target="enableNginxLogs">Enable nginx logs</button>
+            @endif
         </div>
     @endunless
 

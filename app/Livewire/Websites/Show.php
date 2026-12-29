@@ -640,6 +640,12 @@ class Show extends PanelComponent
         $deployment = $this->website->deployments()->whereKey($id)->whereNotNull('snapshot_path')->first();
         $path = (string) $deployment?->snapshot_path;
 
+        if (! auth()->user()->foldersOf($this->website)->isWhole()) {
+            $this->toast('Your access includes only some folders, and this is the whole code.', 'warning');
+
+            return null;
+        }
+
         if ($path === '' || ! str_ends_with($path, '.tar.gz')) {
             $this->toast('No saved code for this deployment.', 'error');
 

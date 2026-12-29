@@ -45,9 +45,11 @@
                 <p class="font-medium">Request tracking is not on for this site yet</p>
                 <p class="mt-0.5 text-[12.5px] text-muted">nginx needs one include line in this site's config to log requests for these charts. Turning it on reloads nginx only; workers keep running. Uptime and Laravel errors are tracked either way.</p>
             </div>
+            @if ($canChange)
             <button class="btn btn-primary" type="button" wire:click="enableTracking" wire:loading.attr="disabled" wire:target="enableTracking">
                 <x-menu-icon name="play" /> Turn on tracking
             </button>
+            @endif
         </div>
     @endunless
 
@@ -234,9 +236,13 @@
             <form wire:submit="saveSettings">
                 <x-layer-card title="Monitoring settings" helper="Alert limits for Telegram, and how long request details are kept.">
                     <x-slot:actions>
-                        <button class="btn btn-primary" type="submit">Save</button>
+                        @if ($canChange)
+                            <button class="btn btn-primary" type="submit">Save</button>
+                        @else
+                            <span class="pill">Read only</span>
+                        @endif
                     </x-slot:actions>
-                    <div class="grid gap-4 md:grid-cols-3">
+                    <fieldset class="grid gap-4 md:grid-cols-3" @disabled(! $canChange)>
                         <label class="field">
                             <span class="label">Keep request details</span>
                             <select class="select" wire:model="retention_days">
@@ -259,7 +265,7 @@
                             <span class="text-[12px] text-muted">One alert, then quiet for 30 minutes.</span>
                             @error('error_threshold') <span class="error text-[12px]">{{ $message }}</span> @enderror
                         </label>
-                    </div>
+                    </fieldset>
                 </x-layer-card>
             </form>
         @endif
@@ -306,14 +312,14 @@
             @if ($issue)
                 <x-layer-card :title="$issue->title()" :helper="$issue->exception ?? $issue->level">
                     <x-slot:actions>
-                        <button class="btn btn-primary" type="button" wire:click="fixWithAi([{{ $issue->id }}])" wire:loading.attr="disabled"><x-menu-icon name="bolt" /> Fix with AI</button>
+                        @if ($full)<button class="btn btn-primary" type="button" wire:click="fixWithAi([{{ $issue->id }}])" wire:loading.attr="disabled"><x-menu-icon name="bolt" /> Fix with AI</button>@endif
                         <button class="btn" type="button" wire:click="closeIssue"><x-menu-icon name="chevron-right" class="rotate-180" /> Back</button>
-                        @if ($issue->status !== 'resolved')
+                        @if ($canChange && $issue->status !== 'resolved')
                             <button class="btn" type="button" wire:click="markIssue({{ $issue->id }}, 'resolved')"><x-menu-icon name="check" /> Resolve</button>
                         @endif
-                        @if ($issue->status === 'open')
+                        @if ($canChange && $issue->status === 'open')
                             <button class="btn" type="button" wire:click="markIssue({{ $issue->id }}, 'ignored')">Ignore</button>
-                        @else
+                        @elseif ($canChange)
                             <button class="btn" type="button" wire:click="markIssue({{ $issue->id }}, 'open')">Reopen</button>
                         @endif
                     </x-slot:actions>
@@ -370,7 +376,8 @@
                                 <p title="@datetime($row->last_seen_at)">@ago($row->last_seen_at, true)</p>
                             </div>
                             <div class="flex shrink-0 gap-1">
-                                @if ($row->status !== 'resolved')
+                                @if (! $canChange)
+                                @elseif ($row->status !== 'resolved')
                                     <button class="icon-btn" type="button" title="Resolve" wire:click="markIssue({{ $row->id }}, 'resolved')"><x-menu-icon name="check" /></button>
                                 @else
                                     <button class="icon-btn" type="button" title="Reopen" wire:click="markIssue({{ $row->id }}, 'open')"><x-menu-icon name="refresh" /></button>
@@ -406,14 +413,17 @@
                             <button class="btn" type="button" @click="copyToClipboard(@js('curl -fsS '.$heartbeat->url()), 'Command copied.'); copied = true; setTimeout(() => copied = false, 1500)">
                                 <x-menu-icon name="copy" /> <span x-text="copied ? 'Copied' : 'Copy command'"></span>
                             </button>
-                            <button class="icon-btn icon-btn-danger" type="button" title="Delete" wire:click="deleteHeartbeat({{ $heartbeat->id }})" wire:confirm="Delete the heartbeat {{ $heartbeat->name }}?"><x-menu-icon name="trash" /></button>
+                            @if ($canChange)
+                                <button class="icon-btn icon-btn-danger" type="button" title="Delete" wire:click="deleteHeartbeat({{ $heartbeat->id }})" wire:confirm="Delete the heartbeat {{ $heartbeat->name }}?"><x-menu-icon name="trash" /></button>
+                            @endif
                         </div>
                     </div>
                 @empty
-                    <div class="mon-empty"><x-menu-icon name="pulse" class="size-5" />No heartbeats yet. Add one below.</div>
+                    <div class="mon-empty"><x-menu-icon name="pulse" class="size-5" />No heartbeats yet.{{ $canChange ? ' Add one below.' : '' }}</div>
                 @endforelse
             </x-layer-card>
 
+            @if ($canChange)
             <form wire:submit="addHeartbeat">
                 <x-layer-card title="Add a heartbeat" helper="Example: end a crontab line with && curl -fsS the-url, or ping it from a Laravel scheduled task.">
                     <x-slot:actions>
@@ -437,6 +447,7 @@
                     </div>
                 </x-layer-card>
             </form>
+            @endif
         @endif
 
         {{-- Security --}}
@@ -478,21 +489,23 @@
                     <div class="flex flex-wrap items-center gap-2">
                     <label class="flex items-center gap-2 text-[12.5px] text-muted">
                         <span>Block automatically</span>
-                        <select class="select h-8 !w-auto" wire:model.live="auto_block_after">
+                        <select class="select h-8 !w-auto" wire:model.live="auto_block_after" @disabled(! $canChange)>
                             <option value="">Off</option>
                             @foreach (\App\Services\AutoBlocker::CHOICES as $requests)
                                 <option value="{{ $requests }}">After {{ $requests }} requests</option>
                             @endforeach
                         </select>
                     </label>
-                    <button class="btn" type="button" wire:click="autoBlockEverywhere" wire:confirm="Use this choice on every website?">Use on every website</button>
+                    @if ($full)
+                        <button class="btn" type="button" wire:click="autoBlockEverywhere" wire:confirm="Use this choice on every website?">Use on every website</button>
+                    @endif
                     </div>
                 </x-slot:actions>
                 <p class="border-b border-line px-4 py-2.5 text-[12.5px] text-muted">Automatic blocking counts an IP's suspicious requests of the last {{ \App\Services\AutoBlocker::DAYS }} days and tells you on Telegram which IPs it blocked. Never blocked: this server, Cloudflare, people signed in to this panel, and IPs you unblock. Probes for files this site really has do not count.
                     @if ($abuseOn)
                         IPs with an AbuseIPDB score of {{ \App\Services\AbuseIpdb::BLOCK_SCORE }}% or more are blocked at their first suspicious request.
                         @if ($abuseProblem) <span class="text-[var(--mon-5xx)]">{{ $abuseProblem }}</span> @endif
-                    @else
+                    @elseif ($full)
                         <a class="underline" href="{{ route('settings.general') }}#abuseipdb" wire:navigate>Add an AbuseIPDB key</a> to also block IPs blacklisted there.
                     @endif
                 </p>
@@ -514,14 +527,16 @@
                                             <td>
                                                 @if ($reputation = $reputations->get($attacker->ip))
                                                     <a class="mon-risk is-{{ $reputation->isAbusive() ? 'critical' : ($reputation->score >= 25 ? 'medium' : 'low') }}" href="https://www.abuseipdb.com/check/{{ $attacker->ip }}" target="_blank" rel="noopener noreferrer" title="{{ number_format($reputation->reports) }} reports in 90 days{{ $reputation->isp ? ' · '.$reputation->isp : '' }}">{{ $reputation->score }}%</a>
-                                                @else
+                                                @elseif ($canChange)
                                                     <button class="btn btn-sm" type="button" wire:click="checkIp(@js($attacker->ip))" wire:loading.attr="disabled">Check</button>
                                                 @endif
                                             </td>
                                         @endif
                                         <td class="text-[12.5px] text-muted"><span title="@datetime($attacker->last_at)">@ago($attacker->last_at, true)</span></td>
                                         <td class="text-right">
-                                            @if ($isBlocked)
+                                            @if (! $canChange)
+                                                <span class="text-[12.5px] text-muted">{{ $isBlocked ? 'Blocked' : '' }}</span>
+                                            @elseif ($isBlocked)
                                                 <button class="btn" type="button" wire:click="unblockIp(@js($attacker->ip))">Unblock</button>
                                             @else
                                                 <button class="btn btn-danger" type="button" wire:click="blockIp(@js($attacker->ip))" wire:confirm="Block {{ $attacker->ip }} on {{ $website->name }}? nginx will answer it with 403.">
@@ -546,7 +561,9 @@
                                 @if ($auto = $autoBlocks->get($ip))
                                     <span class="font-sans text-[11px] text-muted" title="{{ $auto->requests }} requests · {{ ThreatDetector::label($auto->threats) }} · @datetime($auto->blocked_at)">auto{{ $auto->country ? ' · '.$auto->country : '' }}</span>
                                 @endif
-                                <button type="button" class="text-muted hover:text-ink" title="Unblock" wire:click="unblockIp(@js($ip))"><x-menu-icon name="close" class="size-3.5" /></button>
+                                @if ($canChange)
+                                    <button type="button" class="text-muted hover:text-ink" title="Unblock" wire:click="unblockIp(@js($ip))"><x-menu-icon name="close" class="size-3.5" /></button>
+                                @endif
                             </span>
                         @endforeach
                     </div>

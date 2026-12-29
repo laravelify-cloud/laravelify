@@ -150,7 +150,8 @@ class Logs extends PanelComponent
             'sources' => $sources,
             'current' => $current,
             'nginxReady' => $renderer->hasNginxLogs($this->website),
-            'canClear' => $current !== null && ! str_starts_with($this->source, 'nginx') && $this->source !== 'pm2',
+            'canChange' => $canChange = auth()->user()->canChange($this->website, 'logs'),
+            'canClear' => $canChange && $current !== null && ! str_starts_with($this->source, 'nginx') && $this->source !== 'pm2',
             'logLines' => $this->content === '' ? [] : (preg_split('/\R/', $this->content) ?: []),
             'logZone' => $this->logZone(),
         ]);

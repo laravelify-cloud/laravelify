@@ -19,7 +19,7 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         @livewireStyles
     </head>
-    <body class="shell" @if ($mobile ?? false) data-mobile @endif data-viewport="{{ ($mobile ?? false) ? 'width=device-width, initial-scale=1, viewport-fit=cover' : 'width=1024' }}">
+    <body class="shell" @if ($mobile ?? false) data-mobile @endif data-viewport="{{ ($mobile ?? false) ? 'width=device-width, initial-scale=1, viewport-fit=cover' : 'width=1024' }}" @unless (auth()->user()->isOwner()) data-access="{{ auth()->user()->accessVersion() }}" data-access-url="{{ route('account.access', [], false) }}" @endunless>
         <div class="flex min-h-screen" x-data="{ nav: false }" @keydown.escape.window="nav = false" x-on:livewire:navigated.window="nav = false">
             <div class="sidebar-scrim lg:hidden" x-cloak x-show="nav" x-transition.opacity @click="nav = false"></div>
             <aside class="sidebar" :class="nav && 'is-open'">

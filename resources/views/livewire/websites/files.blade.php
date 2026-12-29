@@ -20,11 +20,14 @@
         root: @js($workingDirectory),
         rootLabel: @js($rootLabel),
         canZip: @js($canZip),
+        canWrite: @js($canWrite),
     })"
+    @if ($canWrite)
     @dragenter="dragEnter($event)"
     @dragover.prevent="dragOver($event)"
     @dragleave="dragLeave($event)"
     @drop.prevent="drop($event, $wire.directory)"
+    @endif
     @keydown.window="shortcut($event)"
     @directory-changed.window="clearSelection()"
     @entry-created.window="dialog = null"
@@ -55,15 +58,19 @@
                     <span class="pill" style="height: 18px; padding: 0 6px; font-size: 11px">{{ $trashCount }}</span>
                 @endif
             </button>
-            <button class="btn" type="button" @click="openDialog('folder')" @disabled($listingError !== '' || $showTrash)>
+            @if ($canWrite)
+            <button class="btn" type="button" @click="openDialog('folder')" @disabled($listingError !== '' || $showTrash || ! $canAdd)>
                 <x-menu-icon name="folder-plus" /> New folder
             </button>
-            <button class="btn" type="button" @click="openDialog('file')" @disabled($listingError !== '')>
+            <button class="btn" type="button" @click="openDialog('file')" @disabled($listingError !== '' || ! $canAdd)>
                 <x-menu-icon name="file-plus" /> New file
             </button>
-            <button class="btn btn-primary" type="button" @click="pick(null)" :disabled="uploading || @js($listingError !== '')">
+            <button class="btn btn-primary" type="button" @click="pick(null)" :disabled="uploading || @js($listingError !== '' || ! $canAdd)">
                 <x-menu-icon name="upload" /> Upload
             </button>
+            @else
+                <span class="pill">Read only</span>
+            @endif
         </div>
     </div>
 
@@ -134,12 +141,14 @@
             <span class="font-medium"><span x-text="selected.length"></span> selected</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
+            @if ($canWrite)
             <button class="btn" type="button" @click="askTransfer('copy', selectedTargets())"><x-menu-icon name="copy" /> Copy to…</button>
             <button class="btn" type="button" @click="askTransfer('move', selectedTargets())"><x-menu-icon name="move" /> Move to…</button>
             @if ($canZip)
                 <button class="btn" type="button" @click="askCompress(selectedTargets())"><x-menu-icon name="archive" /> Compress to .zip</button>
             @endif
             <button class="btn btn-danger" type="button" @click="askDelete(selectedTargets())"><x-menu-icon name="trash" /> Delete</button>
+            @endif
         </div>
     </div>
 
@@ -169,12 +178,14 @@
             <section class="fm-state" wire:key="fm-state-empty-{{ md5($directory) }}">
                 <span class="fm-state-badge">@include('livewire.websites.partials.file-icon', ['kind' => 'folder'])</span>
                 <h3>This folder is empty</h3>
+                @if ($canAdd)
                 <p>Drop files anywhere in this panel, or create something new.</p>
                 <div class="fm-state-actions">
                     <button class="btn btn-primary" type="button" @click="pick(null)"><x-menu-icon name="upload" /> Upload files</button>
                     <button class="btn" type="button" @click="openDialog('file')"><x-menu-icon name="file-plus" /> New file</button>
                     <button class="btn" type="button" @click="openDialog('folder')"><x-menu-icon name="folder-plus" /> New folder</button>
                 </div>
+                @endif
             </section>
         @else
             {{-- List view --}}
@@ -227,9 +238,9 @@
                         <span role="cell" class="fm-col-date">{{ $entry['modified'] }}</span>
                         <span role="cell" class="fm-col-perm"><code>{{ $entry['permissions'] ?: '—' }}</code></span>
                         <span role="cell" class="fm-row-actions">
-                            @if ($entry['directory'])
+                            @if ($entry['directory'] && $canWrite)
                                 <button class="icon-btn" type="button" title="Upload into {{ $entry['name'] }}" aria-label="Upload into {{ $entry['name'] }}" @click="pick(@js($entry['relative']))"><x-menu-icon name="upload" class="size-4" /></button>
-                            @elseif (! $entry['link'])
+                            @elseif (! $entry['link'] && ! $entry['directory'])
                                 <a class="icon-btn" title="Download" aria-label="Download {{ $entry['name'] }}" href="{{ $downloadUrl($entry['relative']) }}" download><x-menu-icon name="download" class="size-4" /></a>
                             @endif
                             <button class="icon-btn" type="button" title="More actions" aria-label="More actions for {{ $entry['name'] }}" @click.stop="openMenu($event, @js($target))"><x-menu-icon name="more" class="icon-dots size-4" /></button>
@@ -296,8 +307,8 @@
             {{ $folderCount }} {{ \Illuminate\Support\Str::plural('folder', $folderCount) }},
             {{ $fileCount }} {{ \Illuminate\Support\Str::plural('file', $fileCount) }}
         </span>
-        <span class="hidden md:inline">Right-click an item for more actions · Drag files in to upload · Max 256 MB per file</span>
-        @if ($canZip && $listingError === '' && ($website || $directory !== ''))
+        <span class="hidden md:inline">Right-click an item for more actions{{ $canWrite ? ' · Drag files in to upload · Max 256 MB per file' : '' }}</span>
+        @if ($canZip && $canOpenHere && $listingError === '' && ($website || $directory !== ''))
             <button class="fm-link" type="button" wire:click="prepareDownload(@js($directory))">
                 <x-menu-icon name="archive" class="size-4" /> Download folder (.zip)
             </button>
@@ -330,7 +341,7 @@
             <button type="button" role="menuitem" x-show="!menu.target.link" @click="act('open')">
                 <x-menu-icon name="eye" /> <span x-text="menu.target.directory ? 'Open folder' : 'Open'"></span>
             </button>
-            <button type="button" role="menuitem" x-show="menu.target.directory" @click="act('upload')">
+            <button type="button" role="menuitem" x-show="menu.target.directory && canWrite" @click="act('upload')">
                 <x-menu-icon name="upload" /> Upload here
             </button>
             <a role="menuitem" x-show="!menu.target.link && !menu.target.directory" :href="downloadUrl(menu.target.relative)" download @click="menu.open = false">
@@ -340,6 +351,7 @@
                 <x-menu-icon name="download" /> Download as .zip
             </button>
             <div class="fm-menu-sep"></div>
+            @if ($canWrite)
             <button type="button" role="menuitem" @click="act('rename')"><x-menu-icon name="pencil" /> Rename <kbd>F2</kbd></button>
             <button type="button" role="menuitem" x-show="!menu.target.link" @click="act('duplicate')"><x-menu-icon name="copy" /> Duplicate</button>
             <button type="button" role="menuitem" x-show="!menu.target.link" @click="act('copy')"><x-menu-icon name="copy" /> Copy to…</button>
@@ -352,9 +364,12 @@
             </template>
             <div class="fm-menu-sep"></div>
             <button type="button" role="menuitem" x-show="!menu.target.link" @click="act('chmod')"><x-menu-icon name="keys" /> Permissions <code x-text="menu.target.permissions"></code></button>
+            @endif
             <button type="button" role="menuitem" @click="act('copyPath')"><x-menu-icon name="link" /> Copy path</button>
+            @if ($canWrite)
             <div class="fm-menu-sep"></div>
             <button type="button" role="menuitem" class="is-danger" @click="act('delete')"><x-menu-icon name="trash" /> Delete <kbd>Del</kbd></button>
+            @endif
         </div>
     </template>
 

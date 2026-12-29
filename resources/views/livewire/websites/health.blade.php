@@ -38,11 +38,11 @@
                     <p class="break-words text-[12.5px] text-muted">{{ $check['detail'] }}</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-1.5">
-                    @if (($check['action'] ?? null) === 'restart')
+                    @if ($canChange && ($check['action'] ?? null) === 'restart')
                         <button class="btn" type="button" wire:click="restart(@js($check['manager']), @js($check['program']))" wire:confirm="Restart {{ $check['program'] }}?">
                             <x-menu-icon name="refresh" /> Restart
                         </button>
-                    @elseif (($check['action'] ?? null) === 'enable-nginx-logs')
+                    @elseif ($canChange && ($check['action'] ?? null) === 'enable-nginx-logs')
                         <button class="btn" type="button" wire:click="enableNginxLogs">Enable nginx logs</button>
                     @endif
                     @if (! empty($check['log']))

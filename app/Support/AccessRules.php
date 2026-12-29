@@ -50,6 +50,8 @@ final readonly class AccessRules
      * @param  array<int, string>  $groups  Group id => level
      * @param  array<int, string>  $websites  Website id => level, or none
      * @param  array<string, string>  $sections  Section => level
+     * @param  list<string>|null  $databases  The databases given by name; null for the websites' own ones
+     * @param  array<int, list<string>>  $folders  Website id => the only folders of it to show in Files
      */
     private function __construct(
         public ?string $all,
@@ -57,6 +59,8 @@ final readonly class AccessRules
         public array $websites,
         public array $sections,
         public bool $server,
+        public ?array $databases,
+        public array $folders,
     ) {}
 
     /**
@@ -88,7 +92,24 @@ final readonly class AccessRules
             $chosen($access['websites'] ?? [], [...$levels, self::NONE]),
             $sections,
             (bool) ($access['server'] ?? false),
+            is_array($access['databases'] ?? null) ? array_values(array_unique(array_filter($access['databases'], is_string(...)))) : null,
+            self::folders($access['folders'] ?? []),
         );
+    }
+
+    /**
+     * A website listed with folders stays limited, even when none of them is usable.
+     *
+     * @return array<int, list<string>>
+     */
+    private static function folders(mixed $folders): array
+    {
+        return collect(is_array($folders) ? $folders : [])
+            ->filter(fn (mixed $paths, int|string $id): bool => ctype_digit((string) $id) && is_array($paths) && $paths !== [])
+            ->mapWithKeys(fn (array $paths, int|string $id): array => [(int) $id => collect($paths)
+                ->map(fn (mixed $path): ?string => is_string($path) ? FolderLimit::clean($path) : null)
+                ->filter()->unique()->values()->all()])
+            ->all();
     }
 
     /**
@@ -102,11 +123,11 @@ final readonly class AccessRules
     }
 
     /**
-     * @return array{all: ?string, groups: array<int, string>, websites: array<int, string>, sections: array<string, string>, server: bool}
+     * @return array{all: ?string, groups: array<int, string>, websites: array<int, string>, sections: array<string, string>, server: bool, databases: ?list<string>, folders: array<int, list<string>>}
      */
     public function toArray(): array
     {
-        return ['all' => $this->all, 'groups' => $this->groups, 'websites' => $this->websites, 'sections' => $this->sections, 'server' => $this->server];
+        return ['all' => $this->all, 'groups' => $this->groups, 'websites' => $this->websites, 'sections' => $this->sections, 'server' => $this->server, 'databases' => $this->databases, 'folders' => $this->folders];
     }
 
     /** Whether any website can come out of these rules. */
@@ -126,6 +147,23 @@ final readonly class AccessRules
             ?? $this->all;
 
         return $level === self::NONE ? null : $level;
+    }
+
+    /** Whether anything can be changed in at least one website. */
+    public function changesWebsites(): bool
+    {
+        return in_array(self::WRITE, [$this->all, ...$this->groups, ...$this->websites], true);
+    }
+
+    /**
+     * The only folders of the website to show, or null for all of them. An environment follows its
+     * main website.
+     *
+     * @return list<string>|null
+     */
+    public function foldersOf(Website $website): ?array
+    {
+        return $this->folders[$website->id] ?? ($website->parent_id !== null ? $this->folders[$website->parent_id] ?? null : null);
     }
 
     public function allows(Website $website, ?string $section = null, bool $write = false): bool

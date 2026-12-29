@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One more Telegram chat for the panel's messages, for all websites or only chosen groups and
- * websites. With a user it is that person's own Telegram, and never gets a website they cannot see.
+ * websites, sent by the main bot or by a bot of its own. With a user it is that person's own Telegram, and never gets a website they cannot see.
  */
 class TelegramChat extends Model
 {
@@ -21,6 +21,8 @@ class TelegramChat extends Model
         'name',
         'chat_id',
         'thread_id',
+        'bot_token',
+        'bot_name',
         'enabled',
         'events',
         'all_websites',
@@ -29,12 +31,15 @@ class TelegramChat extends Model
         'last_error',
     ];
 
+    protected $hidden = ['bot_token'];
+
     /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
         return [
+            'bot_token' => 'encrypted',
             'enabled' => 'boolean',
             'events' => 'array',
             'all_websites' => 'boolean',

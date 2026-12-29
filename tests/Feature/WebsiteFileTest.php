@@ -26,6 +26,7 @@ class WebsiteFileTest extends TestCase
 
         $this->root = sys_get_temp_dir().DIRECTORY_SEPARATOR.'laravelify-fm-'.uniqid();
         mkdir($this->root);
+        $this->actingAs(User::factory()->create());
     }
 
     protected function tearDown(): void

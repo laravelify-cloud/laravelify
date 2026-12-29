@@ -1,10 +1,10 @@
 <div>
-    <x-layer-card title="More chats" helper="Send the messages of chosen groups or websites to other chats, next to the main one above. Add the bot to each group first." flush>
+    <x-layer-card title="More chats" helper="Send the messages of chosen groups or websites to other chats, next to the main one above. Each chat can have its own bot. Add the bot to each group first." flush>
         <x-slot:actions>
-            <button class="btn" type="button" wire:click="add" @disabled(! $ready)><x-menu-icon name="plus" /> Add chat</button>
+            <button class="btn" type="button" wire:click="add"><x-menu-icon name="plus" /> Add chat</button>
         </x-slot:actions>
         @unless ($ready)
-            <p class="border-b border-line px-4 py-3 text-[13px] text-muted">Save your own bot token and turn on Send notifications above first. Laravelify Cloud's bot writes only to you.</p>
+            <p class="border-b border-line px-4 py-3 text-[13px] text-muted">The main bot cannot write to more chats now: it needs your own bot token and Send notifications on, above. A chat with its own bot works without it.</p>
         @endunless
         <div class="overflow-x-auto">
             <table class="table">
@@ -16,6 +16,7 @@
                             <td>
                                 <p class="font-medium">{{ $chat->name }}</p>
                                 <p class="font-mono text-[12px] text-muted">{{ $chat->chat_id }}{{ $chat->thread_id ? ' · thread '.$chat->thread_id : '' }}</p>
+                                <p class="text-[12px] text-muted">{{ $chat->bot_token ? 'Own bot'.($chat->bot_name ? ' @'.$chat->bot_name : '') : 'Main bot' }}</p>
                                 @if ($chat->last_error)
                                     <p class="text-[12px] text-danger">Last message failed: {{ $chat->last_error }}</p>
                                 @endif
@@ -53,6 +54,20 @@
                 <input class="input" wire:model="name" placeholder="berberim.az team">
                 @error('name') <small class="error">{{ $message }}</small> @enderror
             </label>
+            <div class="field">
+                <span>Bot</span>
+                <div class="segmented self-start" role="group" aria-label="Bot">
+                    <button type="button" wire:click="$set('ownBot', false)" aria-pressed="{{ $ownBot ? 'false' : 'true' }}">Main bot{{ $mainBot ? ' @'.$mainBot : '' }}</button>
+                    <button type="button" wire:click="$set('ownBot', true)" aria-pressed="{{ $ownBot ? 'true' : 'false' }}">Another bot</button>
+                </div>
+                @if ($ownBot)
+                    <input class="input mt-1 font-mono" type="password" wire:model="botToken" autocomplete="new-password" spellcheck="false" aria-label="Bot token" placeholder="{{ $hasBot ? 'Saved'.($botName !== '' ? ' (@'.$botName.')' : '').'. Paste a new token to replace it' : '123456789:AAE...' }}">
+                    <small class="text-muted">The token from @BotFather. It is saved encrypted.</small>
+                    @error('botToken') <small class="error">{{ $message }}</small> @enderror
+                @elseif (! $ready)
+                    <small class="text-warning">The main bot cannot write to more chats now, so this chat gets nothing until it can.</small>
+                @endif
+            </div>
             <div class="grid gap-4 md:grid-cols-2">
                 <label class="field">
                     <span>Chat ID</span>

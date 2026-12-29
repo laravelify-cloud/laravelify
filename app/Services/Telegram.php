@@ -115,12 +115,12 @@ class Telegram
      */
     private function chatsFor(string $event, ?Website $website): array
     {
-        if (! $this->canUseMoreChats()) {
-            return [];
-        }
+        $mainBot = $this->canUseMoreChats();
 
         try {
             return TelegramChat::query()->with('user')->where('enabled', true)->orderBy('id')->get()
+                // One with its own bot does not need the main one.
+                ->filter(fn (TelegramChat $chat): bool => $mainBot || filled($chat->bot_token))
                 ->filter(fn (TelegramChat $chat): bool => $chat->wants($event, $website))->values()->all();
         } catch (Throwable) {
             // While an update has not made the table yet.
@@ -151,6 +151,18 @@ class Telegram
         }
 
         return $name === '' ? null : $name;
+    }
+
+    /** The @name behind a bot token. Throws when Telegram does not know the token. */
+    public function nameOf(string $token): string
+    {
+        $response = $this->call($token, 'getMe', []);
+
+        if (! ($response['ok'] ?? false)) {
+            throw new RuntimeException('Telegram does not know this bot token: '.($response['description'] ?? 'no answer.'));
+        }
+
+        return (string) data_get($response, 'result.username', '');
     }
 
     /**
@@ -268,7 +280,7 @@ class Telegram
 
         if ($this->enabled($event)) {
             $thread = $this->threadFor($event);
-            $sent[] = Setting::getValue('telegram_chat_id').':'.$thread;
+            $sent[] = Setting::getValue('telegram_bot_token').':'.Setting::getValue('telegram_chat_id').':'.$thread;
 
             try {
                 $this->send($html, null, null, $thread, $buttons);
@@ -278,7 +290,7 @@ class Telegram
         }
 
         foreach ($this->chatsFor($event, $website) as $chat) {
-            $key = $chat->chat_id.':'.$chat->thread_id;
+            $key = ($chat->bot_token ?: Setting::getValue('telegram_bot_token')).':'.$chat->chat_id.':'.$chat->thread_id;
 
             // The same chat added twice gets one message.
             if (in_array($key, $sent, true)) {
@@ -289,7 +301,7 @@ class Telegram
             $failed = null;
 
             try {
-                $this->send($html, null, $chat->chat_id, (string) $chat->thread_id, $buttons);
+                $this->send($html, $chat->bot_token ?: null, $chat->chat_id, (string) $chat->thread_id, $buttons);
             } catch (Throwable $exception) {
                 $failed = Str::limit($exception->getMessage(), 200);
                 $error ??= $chat->name.': '.$failed;
@@ -371,8 +383,11 @@ class Telegram
             throw new RuntimeException('That does not look like a bot token. It should look like 123456:ABC-DEF...');
         }
 
+        // Laravelify Cloud's relay is only for the token it gave; any other bot talks to Telegram itself.
+        $api = $token === (string) Setting::getValue('telegram_bot_token') ? Setting::getValue('telegram_api_url') : null;
+
         try {
-            $response = Http::timeout(10)->asJson()->post(rtrim(Setting::getValue('telegram_api_url') ?: 'https://api.telegram.org', '/').'/bot'.$token.'/'.$method, $payload);
+            $response = Http::timeout(10)->asJson()->post(rtrim($api ?: 'https://api.telegram.org', '/').'/bot'.$token.'/'.$method, $payload);
         } catch (Throwable $exception) {
             throw new RuntimeException('Could not reach Telegram: '.str_replace($token, '***', $exception->getMessage()));
         }

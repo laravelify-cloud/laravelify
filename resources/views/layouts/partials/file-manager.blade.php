@@ -11,6 +11,7 @@
             root: options.root,
             rootLabel: options.rootLabel,
             canZip: options.canZip,
+            canWrite: options.canWrite,
             view: storedView,
             query: '',
             editingPath: false,
@@ -161,10 +162,10 @@
                 } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
                     event.preventDefault();
                     this.editPath();
-                } else if (event.key === 'Delete' && this.selected.length > 0) {
+                } else if (event.key === 'Delete' && this.canWrite && this.selected.length > 0) {
                     event.preventDefault();
                     this.askDelete(this.selectedTargets());
-                } else if (event.key === 'F2' && this.selected.length === 1) {
+                } else if (event.key === 'F2' && this.canWrite && this.selected.length === 1) {
                     event.preventDefault();
                     this.askRename(this.selectedTargets()[0]);
                 } else if (event.key === 'Escape' && this.selected.length > 0 && !this.menu.open) {

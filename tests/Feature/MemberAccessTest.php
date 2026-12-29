@@ -117,7 +117,7 @@ class MemberAccessTest extends TestCase
     public function test_every_other_page_of_the_panel_is_closed(): void
     {
         $this->member(server: true);
-        $open = ['dashboard', 'groups.index', 'deployments.index', 'monitoring.index', 'monitoring.server', 'monitoring.server.live', 'account.profile', 'account.security'];
+        $open = ['dashboard', 'groups.index', 'deployments.index', 'monitoring.index', 'monitoring.server', 'monitoring.server.live', 'account.profile', 'account.security', 'account.access'];
 
         foreach (app('router')->getRoutes()->getRoutesByName() as $name => $route) {
             $pageOfPanel = in_array('web', $route->gatherMiddleware(), true) && in_array('GET', $route->methods(), true);
@@ -181,7 +181,7 @@ class MemberAccessTest extends TestCase
             ->assertSee('You can look at this section, not change it.')
             ->set('name', 'Renamed')
             ->call('saveGeneral')
-            ->assertDispatched('toast', type: 'error')
+            ->assertDispatched('toast', type: 'warning')
             ->call('deploy')
             ->call('destroy');
 
@@ -278,11 +278,59 @@ class MemberAccessTest extends TestCase
         $this->other->update(['db_name' => 'hidden_shop', 'db_engine' => 'mysql']);
         $user = $this->member();
 
-        $this->assertSame($this->website->id, MemberGuard::websiteOfDatabase($user, 'berberim')?->id);
-        $this->assertNull(MemberGuard::websiteOfDatabase($user, 'hidden_shop'));
+        $this->assertTrue(MemberGuard::canChangeDatabase($user, 'berberim'));
+        $this->assertFalse(MemberGuard::canSeeDatabase($user, 'hidden_shop'));
         $this->get(route('my-websites', 'database'))->assertOk()->assertSee('berberim')->assertDontSee('hidden_shop');
         $this->post(route('database.export'), ['database' => 'hidden_shop'])->assertForbidden();
         $this->post(route('database.import.start', 'berberim'))->assertForbidden();
+    }
+
+    public function test_chosen_databases_replace_the_websites_own(): void
+    {
+        $this->website->update(['db_name' => 'berberim', 'db_engine' => 'mysql']);
+        $access = ['groups' => [$this->group->id => 'write'], 'sections' => ['database' => 'write'], 'databases' => ['reports', 'mysql', (string) config('database.connections.mysql.database')]];
+        $user = User::factory()->member($access)->create();
+        $this->actingAs($user);
+
+        $this->assertSame(['reports'], MemberGuard::databases($user)->keys()->all(), 'The databases of MySQL and of the panel are never given.');
+        $this->assertTrue(MemberGuard::canChangeDatabase($user, 'reports'));
+        $this->get(route('my-websites', 'database'))->assertOk()->assertSee('reports')->assertDontSee('berberim');
+        $this->get(route('database.show', 'berberim'))->assertForbidden();
+
+        $user->grant(User::MEMBER, AccessRules::from([...$access, 'groups' => [$this->group->id => 'read']]));
+        $this->assertTrue(MemberGuard::canSeeDatabase($user, 'reports'));
+        $this->assertFalse(MemberGuard::canChangeDatabase($user, 'reports'));
+
+        $user->grant(User::MEMBER, AccessRules::from([...$access, 'sections' => ['general' => 'write']]));
+        $this->assertFalse(MemberGuard::canSeeDatabase($user, 'reports'));
+    }
+
+    public function test_a_refused_change_answers_with_a_message_instead_of_an_error_page(): void
+    {
+        $this->member('read');
+
+        $page = Livewire::test(Monitoring::class, ['website' => $this->website])->call('setView', 'security');
+        $page->assertDontSee('Use on every website');
+
+        $this->withHeaders(['X-Livewire' => 'true'])->get(route('settings.telegram'))
+            ->assertForbidden()->assertJson(['message' => 'Your access does not include this page. Ask the owner of the panel.']);
+        $this->flushHeaders()->get(route('settings.telegram'))->assertForbidden()->assertSee('This is not part of your access');
+
+        $page->set('auto_block_after', '20')->assertForbidden();
+        $this->assertNull($this->website->fresh()->auto_block_after);
+    }
+
+    public function test_an_open_page_learns_that_its_access_changed(): void
+    {
+        $user = $this->member('read');
+        $before = $user->accessVersion();
+
+        $this->get(route('dashboard'))->assertSee('data-access="'.$before.'"', false);
+        $this->getJson(route('account.access'))->assertExactJson(['version' => $before]);
+
+        $user->grant(User::MEMBER, AccessRules::from(['all' => 'write', 'sections' => ['general' => 'write']]));
+
+        $this->assertNotSame($before, $this->getJson(route('account.access'))->json('version'));
     }
 
     public function test_full_permission_opens_everything(): void

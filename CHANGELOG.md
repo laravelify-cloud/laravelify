@@ -4,6 +4,14 @@ All notable changes are listed here. Releases follow [semantic versioning](https
 
 ## [Unreleased]
 
+## [0.3.0-beta.110] - 2026-12-29
+
+- **Choose the databases and folders someone gets.** In Security → Users and invites, under Database pick databases by name, and under Files pick the folders of each website. Everything else stays closed, also for downloads and the trash.
+- **A bot for each Telegram chat.** Settings → Telegram bot → More chats: a chat can use another bot token. It works even when the main bot is off or is Laravelify Cloud's.
+- **What someone may not do is a short alert now**, not a white 403 window, and buttons they cannot use are hidden or turned off.
+- **Changed access shows by itself.** A page that is already open loads again when its access was changed.
+- **Fixed: sections set to Read and write did nothing while the websites were Read only.** The websites follow now, and the form points it out for access saved before.
+
 ## [0.3.0-beta.109] - 2026-12-29
 
 - **Give other people access.** Security → Users and invites: choose all websites, or only some groups and websites, as Read only, Read and write, or Full permission, and set each website section to Off, Read, or Read and write. You get a registration link that works once, for 1, 7, or 30 days. The person registers, sets up two-factor, and sees only what you gave. Change or remove their access at any time.

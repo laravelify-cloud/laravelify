@@ -66,7 +66,7 @@
                         <x-menu-icon name="shrink" class="size-4" x-show="full" x-cloak />
                     </button>
                     <a class="btn" href="{{ $downloadUrl($openPath) }}" download title="Download"><x-menu-icon name="download" /> <span class="hidden sm:inline">Download</span></a>
-                    @if ($openKind === 'text')
+                    @if ($openKind === 'text' && $canWrite)
                         <button class="btn btn-primary" type="button" wire:click="saveFile" wire:loading.attr="disabled" wire:target="saveFile" title="Save (Ctrl+S)">
                             <span wire:loading.remove wire:target="saveFile">Save</span>
                             <span wire:loading wire:target="saveFile">Saving…</span>
@@ -103,6 +103,7 @@
                         x-ref="code"
                         wire:model="openContent"
                         spellcheck="false"
+                        @readonly(! $canWrite)
                         autocapitalize="off"
                         autocomplete="off"
                         aria-label="Contents of {{ $openName }}"
@@ -111,8 +112,8 @@
                         @keyup="caret()"
                         @scroll="$refs.gutter.scrollTop = $el.scrollTop; syncMarks()"
                         @keydown.tab.prevent="document.execCommand('insertText', false, '    ')"
-                        @keydown.ctrl.s.prevent="$wire.saveFile()"
-                        @keydown.meta.s.prevent="$wire.saveFile()"
+                        @keydown.ctrl.s.prevent="{{ $canWrite ? '$wire.saveFile()' : '' }}"
+                        @keydown.meta.s.prevent="{{ $canWrite ? '$wire.saveFile()' : '' }}"
                     ></textarea>
                     </div>
                 </div>

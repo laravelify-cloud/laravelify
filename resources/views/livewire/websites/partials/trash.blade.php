@@ -49,7 +49,7 @@
             <span class="text-[12.5px] text-muted">{{ $trashGroups->count() }} {{ \Illuminate\Support\Str::plural('item', $trashGroups->count()) }}@if ($trashCount > \App\Livewire\Websites\Files::TRASH_SHOWN) · showing the newest {{ \App\Livewire\Websites\Files::TRASH_SHOWN }} of {{ number_format($trashCount) }}@endif · {{ \Illuminate\Support\Number::fileSize((int) $totalBytes, precision: 1) }}</span>
         </div>
         <div class="fm-tools">
-            <button class="btn btn-sm btn-danger" type="button" @click="ask('empty')" @disabled($trashGroups->isEmpty())><x-menu-icon name="trash" /> Empty trash</button>
+            @if ($canWrite)<button class="btn btn-sm btn-danger" type="button" @click="ask('empty')" @disabled($trashGroups->isEmpty())><x-menu-icon name="trash" /> Empty trash</button>@endif
         </div>
     </div>
 
@@ -63,8 +63,8 @@
             <span class="font-medium"><span x-text="selected.length"></span> selected</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-            <button class="btn btn-sm btn-primary" type="button" @click="$wire.restoreTrashPaths(selected)" wire:loading.attr="disabled" wire:target="restoreTrashPaths"><x-menu-icon name="restore" /> Restore</button>
-            <button class="btn btn-sm btn-danger" type="button" @click="ask('paths', null, selected.length + (selected.length === 1 ? ' item' : ' items'))"><x-menu-icon name="trash" /> Delete for good</button>
+            @if ($canWrite)<button class="btn btn-sm btn-primary" type="button" @click="$wire.restoreTrashPaths(selected)" wire:loading.attr="disabled" wire:target="restoreTrashPaths"><x-menu-icon name="restore" /> Restore</button>@endif
+            @if ($canWrite)<button class="btn btn-sm btn-danger" type="button" @click="ask('paths', null, selected.length + (selected.length === 1 ? ' item' : ' items'))"><x-menu-icon name="trash" /> Delete for good</button>@endif
         </div>
     </div>
 
@@ -106,8 +106,8 @@
                     <span role="cell" class="fm-col-size">{{ $latest->sizeLabel() }}</span>
                     <span role="cell" class="fm-col-date">{{ $time->datetime($latest->created_at) }}</span>
                     <span role="cell" class="row-actions">
-                        <button class="btn btn-sm" type="button" wire:click="restoreTrash({{ $latest->id }})" title="{{ $count > 1 ? 'Restore the newest version' : 'Restore' }}"><x-menu-icon name="restore" /> Restore</button>
-                        <button class="icon-btn icon-btn-danger" type="button" @click="ask('purge', {{ $latest->id }}, @js($group['name']))" title="Delete for good" aria-label="Delete {{ $group['name'] }} for good"><x-menu-icon name="trash" /></button>
+                        @if ($canWrite)<button class="btn btn-sm" type="button" wire:click="restoreTrash({{ $latest->id }})" title="{{ $count > 1 ? 'Restore the newest version' : 'Restore' }}"><x-menu-icon name="restore" /> Restore</button>@endif
+                        @if ($canWrite)<button class="icon-btn icon-btn-danger" type="button" @click="ask('purge', {{ $latest->id }}, @js($group['name']))" title="Delete for good" aria-label="Delete {{ $group['name'] }} for good"><x-menu-icon name="trash" /></button>@endif
                     </span>
                 </div>
 
@@ -118,8 +118,8 @@
                                 <span class="pill">{{ $index === 0 ? 'Newest' : 'Version '.($count - $index) }}</span>
                                 <span class="min-w-0 flex-1 text-[13px]">Deleted {{ $time->datetime($version->created_at) }}{{ $version->user ? ' by '.$version->user->name : '' }}</span>
                                 <span class="text-[12px] tabular-nums text-muted">{{ $version->sizeLabel() }}</span>
-                                <button class="btn btn-sm" type="button" wire:click="restoreTrash({{ $version->id }})"><x-menu-icon name="restore" /> Restore this</button>
-                                <button class="icon-btn icon-btn-danger" type="button" @click="ask('purge', {{ $version->id }}, @js($group['name']))" title="Delete this version for good" aria-label="Delete this version for good"><x-menu-icon name="trash" /></button>
+                                @if ($canWrite)<button class="btn btn-sm" type="button" wire:click="restoreTrash({{ $version->id }})"><x-menu-icon name="restore" /> Restore this</button>@endif
+                                @if ($canWrite)<button class="icon-btn icon-btn-danger" type="button" @click="ask('purge', {{ $version->id }}, @js($group['name']))" title="Delete this version for good" aria-label="Delete this version for good"><x-menu-icon name="trash" /></button>@endif
                             </div>
                         @endforeach
                     </div>

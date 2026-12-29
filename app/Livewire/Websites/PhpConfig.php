@@ -245,6 +245,8 @@ class PhpConfig extends PanelComponent
         $filter = strtolower(trim($this->extensionFilter));
 
         return view('livewire.websites.php-config', [
+            'canChange' => auth()->user()->canChange($this->website, 'php'),
+            'full' => auth()->user()->hasFullAccess(),
             'extensionTask' => $extensionTask,
             'phpVersions' => config('laravelify.php_versions'),
             'installedVersions' => collect(config('laravelify.php_versions'))->filter(fn (string $version) => is_file("/usr/sbin/php-fpm{$version}"))->values()->all(),

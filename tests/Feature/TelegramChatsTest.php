@@ -94,6 +94,47 @@ class TelegramChatsTest extends TestCase
         $this->assertStringContainsString('chat not found', $broken->fresh()->last_error);
     }
 
+    public function test_a_chat_with_its_own_bot_does_not_need_the_main_one(): void
+    {
+        $own = '987654:ZYXWVUTSRQPONMLKJIHGFEDCBA';
+        TelegramChat::factory()->create(['chat_id' => '-2002', 'bot_token' => $own]);
+        TelegramChat::factory()->create(['chat_id' => '-3003']);
+        Setting::putValue('telegram_api_url', 'https://relay.example.com');
+        Setting::putValue('telegram_enabled', '0');
+
+        $this->assertSame(['-2002'], $this->chatsWritten('site_down', $this->website));
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.telegram.org/bot'.$own.'/sendMessage');
+    }
+
+    public function test_the_owner_gives_a_chat_its_own_bot(): void
+    {
+        Http::swap(new Factory);
+        Http::fake(fn (Request $request) => str_contains($request->url(), '987654:')
+            ? Http::response(['ok' => true, 'result' => ['username' => 'berberim_bot']])
+            : Http::response(['ok' => false, 'description' => 'Unauthorized']));
+        $this->actingAs(User::factory()->create(['two_factor_confirmed_at' => now()]));
+        $own = '987654:ZYXWVUTSRQPONMLKJIHGFEDCBA';
+
+        $page = Livewire::test(TelegramChats::class)->call('add')
+            ->set(['name' => 'Team', 'chatId' => '-100200300', 'allWebsites' => true, 'ownBot' => true])
+            ->call('save')->assertHasErrors('botToken')
+            ->set('botToken', '111111:ZYXWVUTSRQPONMLKJIHGFEDCBA')
+            ->call('save')->assertHasErrors('botToken')
+            ->set('botToken', $own)
+            ->call('save')->assertHasNoErrors()->assertSee('@berberim_bot');
+
+        $chat = TelegramChat::query()->sole();
+        $this->assertSame($own, $chat->bot_token);
+        $this->assertStringNotContainsString($own, (string) $chat->getRawOriginal('bot_token'));
+
+        $page->call('edit', $chat->id)->assertSet('botToken', '')->call('save')->assertHasNoErrors();
+        $this->assertStringNotContainsString($own, json_encode($page->snapshot).$page->html());
+        $this->assertSame($own, $chat->fresh()->bot_token, 'An empty field keeps the saved token.');
+
+        $page->call('edit', $chat->id)->set('ownBot', false)->call('save');
+        $this->assertNull($chat->fresh()->bot_token);
+    }
+
     public function test_the_owner_adds_a_chat_for_chosen_websites(): void
     {
         $this->actingAs(User::factory()->create([

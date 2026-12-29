@@ -10,7 +10,7 @@
     @if ($section === 'version')
         <x-layer-card title="PHP version" helper="Changing the version restarts the website's PHP processes; it takes a few seconds. Check that your code and packages support the version you pick.">
             <x-slot:actions>
-                <button class="btn btn-primary" type="button" wire:click="saveVersion" wire:loading.attr="disabled" @disabled($php_version === $website->php_version)>Update</button>
+                <button class="btn btn-primary" type="button" wire:click="saveVersion" wire:loading.attr="disabled" @disabled(! $canChange || $php_version === $website->php_version)>Update</button>
             </x-slot:actions>
             <div class="php-versions" role="radiogroup">
                 @foreach ($phpVersions as $version)
@@ -18,7 +18,7 @@
                         $installed = in_array($version, $installedVersions, true) || $installedVersions === [];
                     @endphp
                     <label class="php-version {{ $php_version === $version ? 'is-picked' : '' }}">
-                        <input type="radio" wire:model.live="php_version" value="{{ $version }}">
+                        <input type="radio" wire:model.live="php_version" value="{{ $version }}" @disabled(! $canChange)>
                         <span class="php-version-text">
                             <span class="php-version-name">PHP {{ $version }}</span>
                             @if ($website->php_version === $version)
@@ -68,7 +68,7 @@
             <div class="php-checks">
                 @forelse ($extensions as $extension)
                     <label class="php-check" data-tip="{{ $extension['help'] }}{{ $extension['installed'] ? '' : ' Not installed yet: installed when you save.' }}" wire:key="ext-{{ $extension['module'] }}">
-                        <input type="checkbox" wire:model.live="extensionState.{{ $extension['module'] }}">
+                        <input type="checkbox" wire:model.live="extensionState.{{ $extension['module'] }}" @disabled(! $full)>
                         <span>{{ $extension['label'] }}</span>
                         @if (($extensionState[$extension['module']] ?? false) !== $extension['enabled'])
                             <span class="php-changed" title="Not saved yet">•</span>
@@ -80,12 +80,15 @@
             </div>
             <div class="php-foot">
                 <span class="text-[12.5px] text-muted">{{ $pendingChanges > 0 ? $pendingChanges.' '.\Illuminate\Support\Str::plural('change', $pendingChanges).' not saved yet. Hover an extension to see what it does.' : 'Hover an extension to see what it does.' }}</span>
+                @if ($full)
                 <button class="btn" type="button" wire:click="resetExtensions" @disabled($pendingChanges === 0)>Reset</button>
                 <button class="btn btn-primary" type="button" wire:click="saveExtensions" wire:loading.attr="disabled" @disabled($pendingChanges === 0 || ($extensionTask['running'] ?? false))>{{ ($extensionTask['running'] ?? false) ? 'Working…' : 'Save' }}</button>
+                @endif
             </div>
         </x-layer-card>
     @else
         <x-layer-card title="Options" helper="This website's own PHP settings, in its own PHP-FPM pool: other websites keep theirs.">
+            <fieldset @disabled(! $canChange)>
             <div class="php-checks php-checks-2">
                 @foreach ($flagList as $key => $flag)
                     <label class="php-check" data-tip="{{ $flag['help'] }} PHP's default: {{ $flag['default'] }}." wire:key="flag-{{ $key }}">
@@ -123,9 +126,14 @@
 
             <div class="php-foot">
                 <span></span>
+                @if ($canChange)
                 <button class="btn" type="button" wire:click="resetOptions">Reset</button>
                 <button class="btn btn-primary" type="button" wire:click="saveOptions" wire:loading.attr="disabled">Save</button>
+                @else
+                <span class="pill">Read only</span>
+                @endif
             </div>
+            </fieldset>
         </x-layer-card>
     @endif
 </div>

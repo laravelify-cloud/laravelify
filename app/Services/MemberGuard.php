@@ -14,6 +14,7 @@ use App\Livewire\Websites;
 use App\Models\Group;
 use App\Models\User;
 use App\Models\Website;
+use App\Support\AccessRules;
 use App\Support\DatabaseEngines;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -45,7 +46,7 @@ class MemberGuard
      * Properties that say which website, database, or task a page works with, or that the server
      * filled in to check later. The browser may not change them.
      */
-    private const FIXED = ['website', 'group', 'database', 'table', 'lockedProject', 'followed', 'checks', 'envUnlocked', 'workingDirectory', 'encryptedValues', 'total', 'tool'];
+    private const FIXED = ['website', 'group', 'database', 'table', 'lockedProject', 'followed', 'checks', 'envUnlocked', 'workingDirectory', 'encryptedValues', 'total', 'tool', 'entries'];
 
     /**
      * Page => what it needs to open: a website section, several (any one of them), or null for the
@@ -185,7 +186,14 @@ class MemberGuard
             return;
         }
 
-        $website = $given ?? $this->websiteOf($component, $member);
+        if ($component instanceof Database\Show || $component instanceof Database\Table) {
+            // Being made, it does not know its database yet; it is checked again when it is drawn.
+            abort_unless(($mounting && $component->database === '') || self::canSeeDatabase($member, $component->database), 403);
+
+            return;
+        }
+
+        $website = $given ?? $this->websiteOf($component);
 
         // A page being made does not know its website yet; it is checked again when it is drawn.
         if ($website === null && $mounting) {
@@ -212,47 +220,56 @@ class MemberGuard
         };
     }
 
-    private function websiteOf(Component $component, User $member): ?Website
+    private function websiteOf(Component $component): ?Website
     {
         if ($component instanceof Monitoring\Glitchtip) {
             return (int) $component->lockedProject > 0 ? Website::query()->where('glitchtip_project_id', $component->lockedProject)->first() : null;
-        }
-
-        if ($component instanceof Database\Show || $component instanceof Database\Table) {
-            return self::websiteOfDatabase($member, $component->database);
         }
 
         // Unset until mount() ran.
         return isset($component->website) ? $component->website : null;
     }
 
-    /** The website whose own MySQL database this is, for an account that may open it. */
-    public static function websiteOfDatabase(User $member, string $database): ?Website
+    public static function canSeeDatabase(User $user, string $database): bool
     {
-        return $database === '' ? null : self::databaseWebsites($member)->first(fn (Website $website): bool => $website->db_name === $database);
+        return $user->hasFullAccess() || self::databases($user)->has($database);
     }
 
     public static function canChangeDatabase(User $user, string $database): bool
     {
-        if ($user->hasFullAccess()) {
-            return true;
-        }
-
-        $website = self::websiteOfDatabase($user, $database);
-
-        return $website !== null && $user->canChange($website, 'database');
+        return $user->hasFullAccess() || self::databases($user)->get($database, ['changeable' => false])['changeable'];
     }
 
     /**
-     * @return Collection<int, Website>
+     * The MySQL databases an invited account may open: the ones chosen for it, or else its
+     * websites' own. A chosen one that belongs to one of its websites follows that website's level.
+     *
+     * @return Collection<string, array{name: string, website: ?Website, changeable: bool}>
      */
-    public static function databaseWebsites(User $member): Collection
+    public static function databases(User $member): Collection
     {
-        return Website::query()->visibleTo($member, 'database')->whereNotNull('db_name')->orderBy('name')->get()
+        $rules = $member->accessRules();
+        $given = $rules->sections['database'] ?? null;
+
+        if ($given === null) {
+            return collect();
+        }
+
+        $websites = Website::query()->visibleTo($member, 'database')->whereNotNull('db_name')->orderBy('name')->get()
             ->filter(fn (Website $website): bool => $website->db_name !== '' && in_array($website->db_engine, [null, '', DatabaseEngines::MYSQL], true))
             // One that can be changed first, should two websites share a database.
             ->sortByDesc(fn (Website $website): bool => $member->canChange($website, 'database'))
-            ->values();
+            ->unique('db_name')->keyBy('db_name');
+
+        return collect($rules->databases ?? $websites->keys())
+            ->filter(fn (string $name): bool => DatabaseBrowser::validDatabase($name))
+            ->mapWithKeys(fn (string $name): array => [$name => [
+                'name' => $name,
+                'website' => $websites->get($name),
+                'changeable' => $websites->has($name)
+                    ? $member->canChange($websites->get($name), 'database')
+                    : $given === AccessRules::WRITE && $rules->changesWebsites(),
+            ]]);
     }
 
     private function checkUpdate(Component $component, string $property): void
@@ -268,7 +285,7 @@ class MemberGuard
         $section = self::SAVING_PROPERTIES[$component::class][$property] ?? null;
 
         if ($section !== null) {
-            $website = $this->websiteOf($component, $member);
+            $website = $this->websiteOf($component);
             abort_unless($website !== null && $member->canChange($website, $section), 403, 'You have read-only access here.');
         }
     }
@@ -295,7 +312,7 @@ class MemberGuard
             return;
         }
 
-        $component->dispatch('toast', type: 'error', message: 'Your access does not include this. Ask the owner of the panel.');
+        $component->dispatch('toast', type: 'warning', message: 'Your access does not include this. Ask the owner of the panel.');
         $returnEarly();
     }
 
@@ -322,7 +339,12 @@ class MemberGuard
         }
 
         [$level, $section] = explode(':', $rule);
-        $website = $this->websiteOf($component, $member);
+
+        if ($component instanceof Database\Show || $component instanceof Database\Table) {
+            return $level === 'write' ? self::canChangeDatabase($member, $component->database) : self::canSeeDatabase($member, $component->database);
+        }
+
+        $website = $this->websiteOf($component);
 
         return $website !== null && ($level === 'write' ? $member->canChange($website, $section) : $member->canSee($website, $section));
     }

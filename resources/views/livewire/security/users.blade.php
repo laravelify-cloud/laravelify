@@ -88,7 +88,7 @@
                 <div class="modal-head">
                     <div class="min-w-0">
                         <h2>{{ $userId ? 'Access of '.$label : 'Give access' }}</h2>
-                        <p class="mt-1 text-[13px] text-muted">{{ $userId ? 'Changes apply from their next click.' : 'Choose what they get. Then you get a registration link to send.' }}</p>
+                        <p class="mt-1 text-[13px] text-muted">{{ $userId ? 'If they have the panel open, their page loads again by itself.' : 'Choose what they get. Then you get a registration link to send.' }}</p>
                     </div>
                     <button class="icon-btn" type="button" wire:click="$set('formOpen', false)" aria-label="Close"><x-menu-icon name="close" /></button>
                 </div>
@@ -165,7 +165,7 @@
                                     @foreach ($group->websites as $website)
                                         <div class="mt-1.5 flex items-center justify-between gap-3 pl-6" wire:key="give-website-{{ $website->id }}">
                                             <span class="min-w-0 truncate text-[13px]">{{ $website->name }}</span>
-                                            <select class="select h-8 w-40" wire:model="websiteLevels.{{ $website->id }}" aria-label="Access to {{ $website->name }}">
+                                            <select class="select h-8 w-40" wire:model.live="websiteLevels.{{ $website->id }}" aria-label="Access to {{ $website->name }}">
                                                 <option value="">{{ $website->parent_id ? 'Same as main website' : ($scope === 'all' ? 'Same as all' : (($groupLevels[$group->id] ?? '') === '' ? 'No access' : 'Same as group')) }}</option>
                                                 @if ($website->parent_id || $scope === 'all' || ($groupLevels[$group->id] ?? '') !== '')
                                                     <option value="none">No access</option>
@@ -205,10 +205,96 @@
                                         <div class="segmented" role="group" aria-label="{{ $section['label'] }}">
                                             @foreach (['' => 'Off', 'read' => 'Read', 'write' => ($section['write_only'] ?? false) ? 'Allow' : 'Read and write'] as $level => $text)
                                                 @unless ($level === 'read' && ($section['write_only'] ?? false))
-                                                    <button type="button" wire:click="$set('sections.{{ $key }}', '{{ $level }}')" aria-pressed="{{ ($sections[$key] ?? '') === (string) $level ? 'true' : 'false' }}">{{ $text }}</button>
+                                                    <button type="button" wire:click="setSection('{{ $key }}', '{{ $level }}')" aria-pressed="{{ ($sections[$key] ?? '') === (string) $level ? 'true' : 'false' }}">{{ $text }}</button>
                                                 @endunless
                                             @endforeach
                                         </div>
+                                        @if ($key === 'database' && ($sections[$key] ?? '') !== '')
+                                            <div class="basis-full rounded-lg border border-line p-3">
+                                                <div class="segmented" role="group" aria-label="Databases">
+                                                    <button type="button" wire:click="$set('databaseScope', 'own')" aria-pressed="{{ $databaseScope === 'own' ? 'true' : 'false' }}">Of the websites</button>
+                                                    <button type="button" wire:click="$set('databaseScope', 'chosen')" aria-pressed="{{ $databaseScope === 'chosen' ? 'true' : 'false' }}">Chosen databases</button>
+                                                </div>
+                                                @if ($databaseScope === 'chosen')
+                                                    <div class="mt-3 grid max-h-56 gap-x-4 gap-y-2 overflow-y-auto sm:grid-cols-2">
+                                                        @forelse ($databaseOptions as $name)
+                                                            <label class="flex min-w-0 items-center gap-2 text-[13px]" wire:key="give-database-{{ $name }}">
+                                                                <input type="checkbox" wire:model="databases" value="{{ $name }}">
+                                                                <span class="truncate font-mono">{{ $name }}</span>
+                                                            </label>
+                                                        @empty
+                                                            <p class="text-[13px] text-muted">No MySQL databases found.</p>
+                                                        @endforelse
+                                                    </div>
+                                                @endif
+                                                @error('databases') <small class="error">{{ $message }}</small> @enderror
+                                            </div>
+                                        @endif
+                                        @if ($key === 'files' && ($sections[$key] ?? '') !== '')
+                                            <div class="basis-full rounded-lg border border-line">
+                                                @forelse ($folderWebsites as $website)
+                                                    @php $chosenFolders = $folders[$website->id] ?? []; @endphp
+                                                    <div class="border-t border-line px-3 py-2 first:border-t-0" wire:key="give-folders-{{ $website->id }}">
+                                                        <div class="flex items-center justify-between gap-3">
+                                                            <span class="min-w-0 truncate text-[13px] font-medium">{{ $website->name }}</span>
+                                                            <div class="flex shrink-0 gap-1.5">
+                                                                @if ($chosenFolders !== [])
+                                                                    <button class="btn btn-sm" type="button" wire:click="clearFolders({{ $website->id }})">All folders</button>
+                                                                @endif
+                                                                @if ($folderWebsite === $website->id)
+                                                                    <button class="btn btn-sm" type="button" wire:click="closeFolders">Done</button>
+                                                                @else
+                                                                    <button class="btn btn-sm" type="button" wire:click="browseFolders({{ $website->id }})"><x-menu-icon name="files" /> Choose folders</button>
+                                                                @endif
+                                                            </div>
+                                                        </div>
+                                                        @if ($chosenFolders === [])
+                                                            <p class="text-[12px] text-muted">{{ $website->parent_id && isset($folders[$website->parent_id]) ? 'Same folders as its main website' : 'All folders' }}</p>
+                                                        @else
+                                                            <div class="mt-1.5 flex flex-wrap gap-1.5">
+                                                                @foreach ($chosenFolders as $folder)
+                                                                    <span class="pill gap-1.5 font-mono">/{{ $folder }}
+                                                                        <button type="button" class="text-muted hover:text-ink" wire:click="toggleFolder({{ $website->id }}, @js($folder))" aria-label="Remove {{ $folder }}"><x-menu-icon name="close" class="size-3.5" /></button>
+                                                                    </span>
+                                                                @endforeach
+                                                            </div>
+                                                        @endif
+                                                        @if ($folderWebsite === $website->id)
+                                                            <div class="mt-2 rounded-lg border border-line">
+                                                                <div class="flex items-center gap-2 border-b border-line px-2.5 py-1.5 text-[12.5px]">
+                                                                    <button class="icon-btn" type="button" wire:click="browseFolders({{ $website->id }}, @js(str_contains($folderPath, '/') ? dirname($folderPath) : ''))" aria-label="Up one folder" @disabled($folderPath === '')><x-menu-icon name="up" class="size-4" /></button>
+                                                                    <span class="truncate font-mono text-muted">/{{ $folderPath }}</span>
+                                                                </div>
+                                                                <div class="max-h-52 overflow-y-auto p-1.5">
+                                                                    @if ($folderOptions['error'] !== '')
+                                                                        <p class="p-1.5 text-[13px] text-danger">{{ $folderOptions['error'] }}</p>
+                                                                    @endif
+                                                                    @forelse ($folderOptions['folders'] as $option)
+                                                                        @php
+                                                                            $isChosen = in_array($option['path'], $chosenFolders, true);
+                                                                            $isInside = ! $isChosen && (new \App\Support\FolderLimit($chosenFolders))->allows($option['path']);
+                                                                        @endphp
+                                                                        <div class="flex items-center gap-2 px-1.5 py-1 text-[13px]" wire:key="folder-{{ $website->id }}-{{ md5($option['path'].($isChosen || $isInside ? '1' : '0')) }}">
+                                                                            <input type="checkbox" aria-label="Show {{ $option['name'] }}" @checked($isChosen || $isInside) @disabled($isInside) wire:click="toggleFolder({{ $website->id }}, @js($option['path']))">
+                                                                            <button class="min-w-0 flex-1 truncate text-left hover:text-accent" type="button" wire:click="browseFolders({{ $website->id }}, @js($option['path']))">{{ $option['name'] }}</button>
+                                                                        </div>
+                                                                    @empty
+                                                                        @if ($folderOptions['error'] === '')
+                                                                            <p class="p-1.5 text-[13px] text-muted">No folders inside.</p>
+                                                                        @endif
+                                                                    @endforelse
+                                                                </div>
+                                                            </div>
+                                                        @endif
+                                                    </div>
+                                                @empty
+                                                    <p class="p-3 text-[13px] text-muted">Choose a website above to choose its folders.</p>
+                                                @endforelse
+                                                @if ($folders !== [] && (($sections['terminal'] ?? '') !== '' || ($sections['editor'] ?? '') !== ''))
+                                                    <p class="border-t border-line px-3 py-2 text-[12px] text-warning">The Terminal and the Code editor still reach every folder of the website.</p>
+                                                @endif
+                                            </div>
+                                        @endif
                                     </div>
                                 @endforeach
                             @endforeach
@@ -219,6 +305,13 @@
                             </x-callout>
                         @endif
                     </div>
+
+                    @if ($conflict)
+                        <x-callout type="warning" title="They could not change anything yet">
+                            <p>{{ $conflict }} Both are needed.</p>
+                            <button class="btn btn-sm mt-2" type="button" wire:click="allowChanges">Allow changes</button>
+                        </x-callout>
+                    @endif
 
                     <label class="check-card">
                         <input class="mt-0.5" type="checkbox" wire:model="server">

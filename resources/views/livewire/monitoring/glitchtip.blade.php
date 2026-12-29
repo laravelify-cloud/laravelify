@@ -160,14 +160,14 @@
                                 @endif
 
                                 <div class="flex flex-wrap gap-2">
-                                    <button class="btn btn-primary" type="button" wire:click="fixWithAi(['{{ $issue['id'] }}'])" wire:loading.attr="disabled"><x-menu-icon name="bolt" /> Fix with AI</button>
-                                    @if ($issue['status'] !== 'resolved')
+                                    @if ($full)<button class="btn btn-primary" type="button" wire:click="fixWithAi(['{{ $issue['id'] }}'])" wire:loading.attr="disabled"><x-menu-icon name="bolt" /> Fix with AI</button>@endif
+                                    @if ($canChange && $issue['status'] !== 'resolved')
                                         <button class="btn" type="button" wire:click="setStatus('{{ $issue['id'] }}', 'resolved')">Resolve</button>
                                     @endif
-                                    @if ($issue['status'] !== 'ignored')
+                                    @if ($canChange && $issue['status'] !== 'ignored')
                                         <button class="btn" type="button" wire:click="setStatus('{{ $issue['id'] }}', 'ignored')">Ignore</button>
                                     @endif
-                                    @if ($issue['status'] !== 'unresolved')
+                                    @if ($canChange && $issue['status'] !== 'unresolved')
                                         <button class="btn" type="button" wire:click="setStatus('{{ $issue['id'] }}', 'unresolved')">Open again</button>
                                     @endif
                                 </div>
