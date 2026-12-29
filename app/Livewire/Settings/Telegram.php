@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Settings;
 
+use App\Livewire\Concerns\ChoosesTelegramWebsites;
 use App\Livewire\PanelComponent;
 use App\Models\Setting;
 use App\Services\Telegram as TelegramClient;
@@ -9,6 +10,8 @@ use Throwable;
 
 class Telegram extends PanelComponent
 {
+    use ChoosesTelegramWebsites;
+
     public bool $enabled = false;
 
     /** Empty keeps the saved token. */
@@ -19,9 +22,6 @@ class Telegram extends PanelComponent
     public string $chatId = '';
 
     public string $threadId = '';
-
-    /** @var list<string> */
-    public array $events = [];
 
     /** Optional topic per event; empty uses the default thread. @var array<string, string> */
     public array $threads = [];
@@ -38,6 +38,7 @@ class Telegram extends PanelComponent
         $this->chatId = (string) Setting::getValue('telegram_chat_id');
         $this->threadId = (string) Setting::getValue('telegram_thread_id');
         $this->events = app(TelegramClient::class)->chosenEvents();
+        ['all' => $this->allWebsites, 'groups' => $this->groupIds, 'websites' => $this->websiteIds] = app(TelegramClient::class)->mainWebsites();
         $threads = json_decode((string) Setting::getValue('telegram_threads'), true);
         $this->threads = array_map(fn ($event): string => is_array($threads) ? (string) ($threads[$event] ?? '') : '', array_combine(array_keys(TelegramClient::EVENTS), array_keys(TelegramClient::EVENTS)));
         $this->diskThreshold = (string) (Setting::getValue('telegram_disk_threshold') ?: '80');
@@ -61,6 +62,12 @@ class Telegram extends PanelComponent
             return;
         }
 
+        $chosen = $this->chosen();
+
+        if ($chosen === null) {
+            return;
+        }
+
         if ($this->token !== '') {
             Setting::putValue('telegram_bot_token', trim($this->token));
             // A bot of your own talks to Telegram itself, not through the Laravelify Cloud relay.
@@ -72,6 +79,7 @@ class Telegram extends PanelComponent
         Setting::putValue('telegram_enabled', $this->enabled ? '1' : '0');
         Setting::putValue('telegram_chat_id', trim($this->chatId));
         Setting::putValue('telegram_thread_id', trim($this->threadId));
+        Setting::putValue('telegram_websites', json_encode(['all' => $chosen['all_websites'], 'groups' => $chosen['group_ids'], 'websites' => $chosen['website_ids']]));
         TelegramClient::saveEvents($this->events);
         Setting::putValue('telegram_threads', json_encode(array_filter(
             array_intersect_key(array_map(fn ($thread): string => trim((string) $thread), $this->threads), TelegramClient::EVENTS),
@@ -145,6 +153,7 @@ class Telegram extends PanelComponent
         $chat = (string) Setting::getValue('telegram_chat_id');
 
         return view('livewire.settings.telegram', [
+            'choices' => $this->allWebsites ? collect() : $this->choices(),
             'eventGroups' => TelegramClient::EVENT_GROUPS,
             // Sent through Laravelify Cloud's bot (the panel holds only a relay token for its own server).
             'viaCloud' => $api !== '' && $api !== 'https://api.telegram.org',
@@ -162,6 +171,9 @@ class Telegram extends PanelComponent
             'token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'],
             'chatId' => [$this->enabled ? 'required' : 'nullable', 'string', 'max:64', 'regex:/^(-?\d+|@[A-Za-z0-9_]{5,})$/'],
             'threadId' => ['nullable', 'string', 'max:20', 'regex:/^\d+$/'],
+            'allWebsites' => ['boolean'],
+            'groupIds' => ['array'],
+            'websiteIds' => ['array'],
             'events' => ['array'],
             'events.*' => ['string'],
             'threads' => ['array'],

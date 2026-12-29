@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Account\Profile;
+use App\Livewire\Settings\Telegram as TelegramSettings;
 use App\Livewire\Settings\TelegramChats;
 use App\Models\Group;
 use App\Models\Setting;
@@ -133,6 +134,26 @@ class TelegramChatsTest extends TestCase
 
         $page->call('edit', $chat->id)->set('ownBot', false)->call('save');
         $this->assertNull($chat->fresh()->bot_token);
+    }
+
+    public function test_the_main_chat_gets_only_the_chosen_websites_and_the_server(): void
+    {
+        $this->actingAs(User::factory()->create(['two_factor_confirmed_at' => now()]));
+
+        Livewire::test(TelegramSettings::class)->assertSet('allWebsites', true)
+            ->set('allWebsites', false)
+            ->call('save')->assertHasErrors('websiteIds')
+            ->set('websiteIds', [(string) $this->website->id])
+            ->call('save')->assertHasNoErrors();
+
+        Livewire::test(TelegramSettings::class)->assertSet('allWebsites', false)->assertSet('websiteIds', [$this->website->id]);
+        $this->assertSame(['-1001'], $this->chatsWritten('deploy_failed', $this->website));
+        $this->assertSame([], $this->chatsWritten('deploy_failed', $this->other));
+        $this->assertSame(['-1001'], $this->chatsWritten('disk_high', null));
+
+        Livewire::test(TelegramSettings::class)->set('websiteIds', [])->set('groupIds', [(string) $this->other->group_id])->call('save')->assertHasNoErrors();
+        $this->assertSame(['-1001'], $this->chatsWritten('deploy_failed', $this->other));
+        $this->assertSame([], $this->chatsWritten('deploy_failed', $this->website));
     }
 
     public function test_find_chats_uses_the_chats_own_bot_and_leaves_out_old_ones(): void

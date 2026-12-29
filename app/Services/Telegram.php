@@ -94,6 +94,32 @@ class Telegram
         return in_array($event, $this->chosenEvents(), true);
     }
 
+    /**
+     * The websites the main chat gets messages of. All of them until some are chosen.
+     *
+     * @return array{all: bool, groups: list<int>, websites: list<int>}
+     */
+    public function mainWebsites(): array
+    {
+        $saved = json_decode((string) Setting::getValue('telegram_websites'), true);
+        $saved = is_array($saved) ? $saved : [];
+
+        return [
+            'all' => (bool) ($saved['all'] ?? true),
+            'groups' => array_values(array_map(intval(...), (array) ($saved['groups'] ?? []))),
+            'websites' => array_values(array_map(intval(...), (array) ($saved['websites'] ?? []))),
+        ];
+    }
+
+    /** Messages about the server itself always go to the main chat, so none gets lost. */
+    private function mainCovers(?Website $website): bool
+    {
+        $chosen = $this->mainWebsites();
+
+        return $website === null || $chosen['all']
+            || (new TelegramChat(['group_ids' => $chosen['groups'], 'website_ids' => $chosen['websites']]))->covers($website);
+    }
+
     /** Whether a message about the whole server has a chat to go to. */
     public function wanted(string $event): bool
     {
@@ -278,7 +304,7 @@ class Telegram
         $sent = [];
         $error = null;
 
-        if ($this->enabled($event)) {
+        if ($this->enabled($event) && $this->mainCovers($website)) {
             $thread = $this->threadFor($event);
             $sent[] = Setting::getValue('telegram_bot_token').':'.Setting::getValue('telegram_chat_id').':'.$thread;
 

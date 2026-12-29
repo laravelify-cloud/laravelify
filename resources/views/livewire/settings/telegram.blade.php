@@ -50,7 +50,7 @@
                 </div>
             </x-layer-card>
 
-            <x-layer-card title="Main chat" helper="Gets the messages of every website and the server. Add the bot to your group first.">
+            <x-layer-card title="Main chat" helper="Gets the messages of all websites, or only the ones you choose. Add the bot to your group first.">
                 <x-slot:actions>
                     <button class="btn" type="button" wire:click="detect" wire:loading.attr="disabled" wire:target="detect">
                         <x-menu-icon name="search" />
@@ -86,6 +86,13 @@
                         @endforeach
                     </div>
                 @endif
+
+                <div class="mt-4 flex flex-col gap-2">
+                    @include('livewire.partials.telegram-websites')
+                    @unless ($allWebsites)
+                        <p class="text-[12.5px] text-muted">Messages about the server itself (backups, disk usage, patches, the panel's worker) still come here. Turn off the ones you do not want under Events.</p>
+                    @endunless
+                </div>
             </x-layer-card>
 
             <x-layer-card title="Events" helper="Choose what sends a message. Give an event its own topic to split alerts (empty uses the thread above)." flush>
